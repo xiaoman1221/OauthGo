@@ -12,14 +12,39 @@ import (
 	"OauthGo/utils"
 )
 
+const (
+	// verifyCodeCooldown 同一 scope+account 两次发码的最小间隔
+	verifyCodeCooldown = 60 * time.Second
+	// verifyMaxAttempts 单个验证码最多允许的校验次数（用尽后需重新获取）
+	verifyMaxAttempts = 5
+	// verifyAttemptWindow 校验次数的统计窗口
+	verifyAttemptWindow = 10 * time.Minute
+)
+
+// verifyAttemptKey 验证码校验次数的限流 key
+func verifyAttemptKey(scope, account string) string {
+	return "verify:" + scope + ":" + account
+}
+
 // GenerateVerifyCode 生成验证码并通过对应渠道发送
 func GenerateVerifyCode(scope, account string) error {
 	// 限频：同一 scope+account 在冷却期内不得重复发送，防止短信/邮件滥用
 	var last models.VerificationCode
 	if err := database.DB.Where("scope = ? AND account = ? AND used = ?", scope, account, false).
-		Order("id desc").First(&last).Error; err == nil && time.Since(last.CreatedAt) < 60*time.Second {
+		Order("id desc").First(&last).Error; err == nil && time.Since(last.CreatedAt) < verifyCodeCooldown {
 		return fmt.Errorf("请求过于频繁，请稍后再试")
 	}
+
+	// 先确认发送通道可用再落库：否则会出现「验证码已生成、旧码被作废，但根本发不出去」
+	isEmail := strings.Contains(account, "@")
+	if isEmail {
+		if !SMTPEnabled() {
+			return fmt.Errorf("SMTP 未启用，无法发送邮件验证码")
+		}
+	} else if SMSProviderName() == "none" {
+		return fmt.Errorf("未配置短信服务商，无法发送短信验证码")
+	}
+
 	// 作废该账号此前未使用的验证码，避免旧码堆积
 	database.DB.Where("scope = ? AND account = ? AND used = ?", scope, account, false).
 		Update("used", true)
@@ -28,9 +53,13 @@ func GenerateVerifyCode(scope, account string) error {
 	if length <= 0 || length > 16 {
 		length = 6
 	}
-	expire := time.Duration(GetIntSetting("code_expire_minutes", 10)) * time.Minute
+	expireMinutes := GetIntSetting("code_expire_minutes", 10)
+	expire := time.Duration(expireMinutes) * time.Minute
 
-	code := randomDigits(length)
+	code, err := randomDigits(length)
+	if err != nil {
+		return err
+	}
 	record := models.VerificationCode{
 		Scope:     scope,
 		Account:   account,
@@ -40,19 +69,18 @@ func GenerateVerifyCode(scope, account string) error {
 	if err := database.DB.Create(&record).Error; err != nil {
 		return err
 	}
+	// 新码生效：重置校验次数，避免旧码的试错次数把新码一起锁死
+	ResetAttempts(verifyAttemptKey(scope, account))
 
 	data := map[string]interface{}{
 		"code":           code,
 		"site_name":      GetSetting("site_name", "OauthGo"),
 		"site_url":       GetSetting("site_url", ""),
-		"expire_minutes": fmt.Sprintf("%d", GetIntSetting("code_expire_minutes", 10)),
+		"expire_minutes": fmt.Sprintf("%d", expireMinutes),
 		"account":        account,
 	}
 
-	if strings.Contains(account, "@") {
-		if !SMTPEnabled() {
-			return fmt.Errorf("SMTP 未启用，无法发送邮件验证码")
-		}
+	if isEmail {
 		subject := GetSetting("site_name", "OauthGo") + " 验证码"
 		return SendTemplateMail(account, scope, subject, data)
 	}
@@ -63,6 +91,17 @@ func GenerateVerifyCode(scope, account string) error {
 func VerifyVerifyCode(scope, account, code string) error {
 	if code == "" {
 		return fmt.Errorf("验证码不能为空")
+	}
+
+	// 校验次数限制：没有它，6 位验证码在有效期内可被无限次尝试（等同可重置任意账号密码）
+	attemptKey := verifyAttemptKey(scope, account)
+	if !AllowAttempt(attemptKey, verifyMaxAttempts, verifyAttemptWindow) {
+		// 次数用尽：作废该账号尚未使用的验证码，逼迫重新获取
+		// （重新获取受 60 秒冷却与发送限流约束）
+		database.DB.Model(&models.VerificationCode{}).
+			Where("scope = ? AND account = ? AND used = ?", scope, account, false).
+			Update("used", true)
+		return fmt.Errorf("验证码尝试次数过多，请重新获取")
 	}
 
 	var record models.VerificationCode
@@ -83,20 +122,23 @@ func VerifyVerifyCode(scope, account, code string) error {
 	if occupy.RowsAffected == 0 {
 		return fmt.Errorf("验证码已使用")
 	}
+	ResetAttempts(attemptKey)
 	return nil
 }
 
-// randomDigits 生成指定长度的数字验证码
-func randomDigits(length int) string {
+// randomDigits 生成指定长度的数字验证码。
+// 早期版本在 crypto/rand 失败时回退到「纳秒尾数」，等于把验证码变成可预测值；
+// 这里改为直接报错，宁可发送失败也不用弱随机数。
+func randomDigits(length int) (string, error) {
 	var sb strings.Builder
 	for i := 0; i < length; i++ {
 		n, err := rand.Int(rand.Reader, big.NewInt(10))
 		if err != nil {
-			return fmt.Sprintf("%0*d", length, time.Now().UnixNano()%1000000)
+			return "", fmt.Errorf("生成验证码失败: %w", err)
 		}
 		sb.WriteString(n.String())
 	}
-	return sb.String()
+	return sb.String(), nil
 }
 
 // ChangePassword 修改用户密码（重置密码 / 忘记密码共用）

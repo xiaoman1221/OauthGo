@@ -65,8 +65,14 @@ export default function UserCenter() {
   // sessions
   const [sessions, setSessions] = useState<UserSessionInfo[]>([])
 
+  // userInfo 是父组件异步拉取的：挂在时可能仍为 null。单独用 effect 同步，
+  // 等它到达后再填充表单，否则硬刷新用户中心会看到一片空白输入框。
   useEffect(() => {
     applyUser()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userInfo])
+
+  useEffect(() => {
     loadBindings()
     const bind = params.get('bind')
     if (bind === 'success') {

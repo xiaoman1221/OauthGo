@@ -5,6 +5,8 @@ import type { User } from '@/lib/api'
 interface UserState {
   token: string
   userInfo: User | null
+  /** 是否已完成一次 /auth/me 尝试（无论成功失败），用于区分「加载中」与「未登录」 */
+  initialized: boolean
   login: (username: string, password: string) => Promise<User>
   setToken: (token: string) => void
   fetchUser: () => Promise<void>
@@ -15,10 +17,11 @@ interface UserState {
 export const useUserStore = create<UserState>((set) => ({
   token: localStorage.getItem('token') || '',
   userInfo: null,
+  initialized: false,
   login: async (username, password) => {
     const data = await authApi.login({ username, password })
     localStorage.setItem('token', data.token)
-    set({ token: data.token, userInfo: data.user })
+    set({ token: data.token, userInfo: data.user, initialized: true })
     return data.user
   },
   setToken: (token) => {
@@ -27,16 +30,26 @@ export const useUserStore = create<UserState>((set) => ({
   },
   fetchUser: async () => {
     const token = localStorage.getItem('token')
-    if (!token) return
-    const user = await authApi.me()
-    set({ userInfo: user })
+    if (!token) {
+      set({ initialized: true })
+      return
+    }
+    try {
+      const user = await authApi.me()
+      set({ userInfo: user, initialized: true })
+    } catch {
+      // 401 已由响应拦截器统一清 token 并跳登录；其它错误同样标记为「已尝试」，
+      // 避免需要登录态校验的页面（如上 RequireAdmin）永远停在加载骨架屏。
+      set({ initialized: true })
+    }
   },
-  setUserInfo: (user) => set({ userInfo: user }),
+  // 直接写入用户信息（如回调页用一次性 code 兑换后返回的 user）同样视为已完成认证状态查询
+  setUserInfo: (user) => set({ userInfo: user, initialized: true }),
   logout: () => {
     // 同步吊销服务端 OIDC 登录会话（尽力而为，失败不影响本地退出）
     http.post('/auth/logout').catch(() => {})
     localStorage.removeItem('token')
-    set({ token: '', userInfo: null })
+    set({ token: '', userInfo: null, initialized: true })
   }
 }))
 

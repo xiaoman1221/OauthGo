@@ -21,6 +21,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	"gorm.io/gorm"
 )
 
 // oauth2SecretEqual 恒定时间比较 client_secret / appkey，避免时序侧信道
@@ -231,7 +232,10 @@ func oauth2ConsentPage(c *gin.Context, app *models.App, ctxID string, sessionUse
 		if display == "" {
 			display = sessionUser.Username
 		}
-		initial := strings.ToUpper(string([]rune(display)[:1]))
+		initial := "U"
+		if runes := []rune(display); len(runes) > 0 {
+			initial = strings.ToUpper(string(runes[:1]))
+		}
 		b.WriteString("<div class=\"who\"><span class=\"avatar\">" + htmlEscape(initial) + "</span><div class=\"who-info\"><b>" + htmlEscape(display) + "</b><small>" + htmlEscape(sessionUser.Username) + "</small></div></div>")
 		b.WriteString("<form method=\"post\" action=\"/api/oauth2/consent\"><input type=\"hidden\" name=\"ctx_id\" value=\"" + htmlEscape(ctxID) + "\"><button type=\"submit\" id=\"consentBtn\">授权并继续</button></form>")
 		if !forceLogin {
@@ -421,7 +425,8 @@ func oauth2ClientCredentials(c *gin.Context) (string, string, bool) {
 		if err == nil {
 			parts := strings.SplitN(string(raw), ":", 2)
 			if len(parts) == 2 && parts[0] != "" {
-				return parts[0], parts[1], true
+				// RFC 6749 §2.3.1：Basic 凭据的 id / secret 先按 application/x-www-form-urlencoded 编码再放入
+				return formURLDecode(parts[0]), formURLDecode(parts[1]), true
 			}
 		}
 		return "", "", false
@@ -448,6 +453,14 @@ func oauth2TokenAuthFailLog(c *gin.Context, reason string) {
 	log.Printf("[WARN] token 端点客户端认证失败（%s）：method=%s client_id=%q 收到参数=%v 带 Authorization 头=%t ua=%q",
 		reason, c.Request.Method, oauth2AuthParam(c, "client_id", "appid", "app_id"), names,
 		c.GetHeader("Authorization") != "", c.Request.UserAgent())
+}
+
+// formURLDecode 按 form-urlencoded 解码；非法编码时原样返回（避免把含 % 的密钥解坏）
+func formURLDecode(s string) string {
+	if v, err := url.QueryUnescape(s); err == nil {
+		return v
+	}
+	return s
 }
 
 func oauth2TokenByCode(c *gin.Context, app *models.App) {
@@ -487,7 +500,13 @@ func oauth2TokenByCode(c *gin.Context, app *models.App) {
 		oauth2TokenError(c, http.StatusBadRequest, "invalid_grant", "授权码已使用")
 		return
 	}
-	issueOAuth2Tokens(c, app, code.UserID, code.Scope, code.Nonce)
+	resp, err := createOAuth2TokenResponse(database.DB, app, code.UserID, code.Scope, code.Nonce)
+	if err != nil {
+		log.Printf("[ERROR] 签发 OAuth2 令牌失败: %v", err)
+		oauth2TokenError(c, http.StatusInternalServerError, "server_error", "签发令牌失败")
+		return
+	}
+	oauth2TokenOK(c, resp)
 }
 
 func oauth2VerifyPKCE(method, challenge, verifier string) bool {
@@ -518,18 +537,49 @@ func oauth2TokenByRefresh(c *gin.Context, app *models.App) {
 		oauth2TokenError(c, http.StatusBadRequest, "invalid_grant", "refresh_token 已过期")
 		return
 	}
-	// 轮换：原子删除旧刷新令牌；删除数为 0 说明已被并发请求轮换，旧令牌立即失效
-	del := database.DB.Where("id = ?", rt.ID).Delete(&models.OAuthRefreshToken{})
-	if del.Error != nil || del.RowsAffected == 0 {
+	// 预热 id_token 签名密钥：EnsureOAuthSigningKey 首次调用需要写系统设置，
+	// 若发生在下面的事务里，会和 SQLite 的写锁互相等待。
+	if strings.Contains(rt.Scope, "openid") {
+		if _, keyErr := services.EnsureOAuthSigningKey(); keyErr != nil {
+			log.Printf("[WARN] 初始化 OIDC 签名密钥失败: %v", keyErr)
+		}
+	}
+	// 轮换：删发必须在一个事务里完成。早期版本先删旧令牌再签发，
+	// 签发中途失败的用户会永久失去刷新能力（旧令牌已不可恢复）。
+	var resp gin.H
+	rotated := false
+	err := database.DB.Transaction(func(tx *gorm.DB) error {
+		del := tx.Where("id = ?", rt.ID).Delete(&models.OAuthRefreshToken{})
+		if del.Error != nil {
+			return del.Error
+		}
+		if del.RowsAffected == 0 {
+			return nil // 已被并发请求消费
+		}
+		rotated = true
+		// refresh 签发的 id_token 不携带 nonce（nonce 仅属于原始授权请求）
+		tokens, txErr := createOAuth2TokenResponse(tx, app, rt.UserID, rt.Scope, "")
+		if txErr != nil {
+			return txErr
+		}
+		resp = tokens
+		return nil
+	})
+	if err != nil {
+		log.Printf("[ERROR] 轮换 refresh_token 失败: %v", err)
+		oauth2TokenError(c, http.StatusInternalServerError, "server_error", "签发令牌失败")
+		return
+	}
+	if !rotated {
 		oauth2TokenError(c, http.StatusBadRequest, "invalid_grant", "refresh_token 已失效")
 		return
 	}
-	// refresh 签发的 id_token 不携带 nonce（nonce 仅属于原始授权请求）
-	issueOAuth2Tokens(c, app, rt.UserID, rt.Scope, "")
+	oauth2TokenOK(c, resp)
 }
 
-// issueOAuth2Tokens 为授权用户签发 access / refresh / id_token
-func issueOAuth2Tokens(c *gin.Context, app *models.App, userID uint, scope, nonce string) {
+// createOAuth2TokenResponse 签发 access / refresh / id_token。
+// db 允许传入事务连接，保证 refresh 轮换的删除与签发是原子操作。
+func createOAuth2TokenResponse(db *gorm.DB, app *models.App, userID uint, scope, nonce string) (gin.H, error) {
 	at := models.OAuthAccessToken{
 		Token:     utils.RandomString(48),
 		ClientID:  app.AppID,
@@ -537,9 +587,8 @@ func issueOAuth2Tokens(c *gin.Context, app *models.App, userID uint, scope, nonc
 		Scope:     scope,
 		ExpiresAt: time.Now().Add(services.OAuthAccessTokenTTL),
 	}
-	if err := database.DB.Create(&at).Error; err != nil {
-		oauth2TokenError(c, http.StatusInternalServerError, "server_error", "签发访问令牌失败")
-		return
+	if err := db.Create(&at).Error; err != nil {
+		return nil, fmt.Errorf("签发访问令牌失败: %w", err)
 	}
 
 	resp := gin.H{
@@ -550,8 +599,7 @@ func issueOAuth2Tokens(c *gin.Context, app *models.App, userID uint, scope, nonc
 	}
 	// refresh_token：仅在应用开启「签发刷新令牌」时签发
 	// （offline_access scope 不再绕过该开关，避免越权获得长期令牌）
-	wantRefresh := app.EnableRefresh
-	if wantRefresh {
+	if app.EnableRefresh {
 		rt := models.OAuthRefreshToken{
 			Token:     utils.RandomString(48),
 			ClientID:  app.AppID,
@@ -559,20 +607,21 @@ func issueOAuth2Tokens(c *gin.Context, app *models.App, userID uint, scope, nonc
 			Scope:     scope,
 			ExpiresAt: time.Now().Add(services.OAuthRefreshTokenTTL),
 		}
-		if err := database.DB.Create(&rt).Error; err != nil {
-			oauth2TokenError(c, http.StatusInternalServerError, "server_error", "签发刷新令牌失败")
-			return
+		if err := db.Create(&rt).Error; err != nil {
+			return nil, fmt.Errorf("签发刷新令牌失败: %w", err)
 		}
 		resp["refresh_token"] = rt.Token
 	}
-	// id_token：scope 含 openid 时签发 RS256 JWT
+	// id_token：scope 含 openid 时签发 RS256 JWT（失败不影响 access_token 的签发）
 	if strings.Contains(scope, "openid") {
-		idToken, err := signOAuthIDToken(app.AppID, userID, nonce)
-		if err == nil {
+		idToken, err := signOAuthIDToken(db, app.AppID, userID, nonce)
+		if err != nil {
+			log.Printf("[WARN] 签发 id_token 失败: %v", err)
+		} else {
 			resp["id_token"] = idToken
 		}
 	}
-	oauth2TokenOK(c, resp)
+	return resp, nil
 }
 
 func oauth2TokenOK(c *gin.Context, data gin.H) {
@@ -589,14 +638,15 @@ func oauth2TokenError(c *gin.Context, status int, code, desc string) {
 
 // ---------- id_token / JWKS / Discovery ----------
 
-// signOAuthIDToken 签发 OIDC id_token（RS256，issuer=HOST）
-func signOAuthIDToken(clientID string, userID uint, nonce string) (string, error) {
+// signOAuthIDToken 签发 OIDC id_token（RS256，issuer=HOST）。
+// db 传事务连接时，用户信息读取与令牌写入处于同一事务。
+func signOAuthIDToken(db *gorm.DB, clientID string, userID uint, nonce string) (string, error) {
 	key, err := services.EnsureOAuthSigningKey()
 	if err != nil {
 		return "", err
 	}
 	var user models.User
-	if err := database.DB.First(&user, userID).Error; err != nil {
+	if err := db.First(&user, userID).Error; err != nil {
 		return "", err
 	}
 	now := time.Now()
@@ -665,7 +715,8 @@ func OAuth2Discovery(c *gin.Context) {
 		"id_token_signing_alg_values_supported": []string{"RS256"},
 		"code_challenge_methods_supported":      []string{"S256", "plain"},
 		"scopes_supported":                      []string{"openid", "profile", "email", "phone", "offline_access"},
-		"claims_supported":                      []string{"sub", "name", "preferred_username", "nickname", "picture", "email", "email_verified", "phone", "phone_number_verified"},
+		// 只声明 /userinfo 实际会返回的 claims（平台不维护邮箱/手机号的验证状态，故不声明 *_verified）
+		"claims_supported":                      []string{"sub", "name", "preferred_username", "nickname", "picture", "email", "phone", "accounts"},
 		"token_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post"},
 	})
 }
@@ -904,7 +955,7 @@ func OAuth2PlatformLogin(c *gin.Context) {
 		oauth2ErrorHTML(c, http.StatusBadRequest, "invalid_request", "缺少 ctx_id，请重新发起授权")
 		return
 	}
-	ctx, ok := services.ResolveOAuthCtx(ctxID)
+	ctx, ok := services.TakeOAuthCtx(ctxID)
 	if !ok {
 		oauth2ErrorHTML(c, http.StatusBadRequest, "invalid_request", "授权会话无效或已过期，请重新发起授权")
 		return
@@ -923,11 +974,19 @@ func OAuth2PlatformLogin(c *gin.Context) {
 			return
 		}
 	} else if username != "" && password != "" {
+		// 授权页的平台账号登录同样是密码入口，必须与 /api/auth/login 同等级限流
+		accountKey := "login:account:" + username
+		if !services.AllowAttempt("login:ip:"+c.ClientIP(), loginIPLimit, loginWindow) ||
+			!services.AllowAttempt(accountKey, loginAccountLimit, loginWindow) {
+			oauth2ErrorHTML(c, http.StatusTooManyRequests, "temporarily_unavailable", "登录尝试过于频繁，请稍后再试")
+			return
+		}
 		u, err := findUserByAccount(username)
 		if err != nil || !utils.CheckPassword(u.Password, password) {
 			oauth2ErrorHTML(c, http.StatusBadRequest, "access_denied", "用户名或密码错误")
 			return
 		}
+		services.ResetAttempts(accountKey)
 		user = *u
 	} else {
 		oauth2ErrorHTML(c, http.StatusBadRequest, "invalid_request", "缺少平台账号凭据（username/password 或 token）")
@@ -989,7 +1048,7 @@ func OAuth2Consent(c *gin.Context) {
 		oauth2ErrorHTML(c, http.StatusBadRequest, "invalid_request", "缺少 ctx_id，请重新发起授权")
 		return
 	}
-	ctx, ok := services.ResolveOAuthCtx(ctxID)
+	ctx, ok := services.TakeOAuthCtx(ctxID)
 	if !ok {
 		oauth2ErrorHTML(c, http.StatusBadRequest, "invalid_request", "授权会话无效或已过期，请重新发起授权")
 		return

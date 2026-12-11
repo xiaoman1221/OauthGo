@@ -8,10 +8,10 @@
 #     .
 # 使用 docker compose 时，可通过同名环境变量覆盖（见 docker-compose.yml build.args）。
 # 若 Docker Hub 基础镜像拉取缓慢/失败，可覆盖 BASE_*_IMAGE 为国内镜像仓库
-# （如 registry.cn-hangzhou.aliyuncs.com/library/node:20-alpine），或为 Docker
+# （如 registry.cn-hangzhou.aliyuncs.com/library/node:22-alpine），或为 Docker
 # 守护进程配置 registry-mirror。
-ARG BASE_NODE_IMAGE=node:20-alpine
-ARG BASE_GO_IMAGE=golang:1.26-alpine
+ARG BASE_NODE_IMAGE=node:22-alpine
+ARG BASE_GO_IMAGE=golang:1.27.5-alpine
 ARG BASE_RUNTIME_IMAGE=alpine:3.20
 ARG NPM_REGISTRY=https://registry.npmmirror.com
 ARG GOPROXY=https://goproxy.cn,direct

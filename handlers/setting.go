@@ -42,6 +42,18 @@ func UpdateSettings(c *gin.Context) {
 		return
 	}
 
+	// 先整体校验 key 合法，避免「写了一半才发现有非法项」
+	valid := models.DefaultSettingDefsMap()
+	for _, item := range req.Items {
+		if item.Key == "" {
+			continue
+		}
+		if _, ok := valid[item.Key]; !ok {
+			utils.FailBadRequest(c, "未知的设置项: "+item.Key)
+			return
+		}
+	}
+
 	for _, item := range req.Items {
 		if item.Key == "" {
 			continue

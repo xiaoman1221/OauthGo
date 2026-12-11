@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"OauthGo/database"
 	"OauthGo/models"
@@ -11,6 +13,29 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+// 限流阈值：IP 维度兜住总量，账号维度兜住针对单账号的爆破。
+// 单实例部署下即为全局计数（见 services.AllowAttempt 的说明）。
+//
+// 注意：部署在反向代理后且未配置 TRUSTED_PROXIES 时，所有请求的 ClientIP 都是代理地址，
+// IP 维度会变成“全站共享额度”，因此 IP 阈值取得比较宽松——真正拦住爆破的是账号维度。
+const (
+	loginIPLimit       = 60
+	loginAccountLimit  = 10
+	loginWindow        = time.Minute
+	registerIPLimit    = 50
+	registerWindow     = time.Hour
+	sendCodeIPLimit    = 60
+	sendCodeWindow     = 10 * time.Minute
+	forgotIPLimit      = 30
+	forgotAccountLimit = 5
+	forgotWindow       = 10 * time.Minute
+)
+
+// tooManyAttempts 限流命中时的统一响应
+func tooManyAttempts(c *gin.Context, message string) {
+	utils.Fail(c, http.StatusTooManyRequests, message)
+}
 
 // RegisterRequest 注册请求
 type RegisterRequest struct {
@@ -25,6 +50,10 @@ type RegisterRequest struct {
 func Register(c *gin.Context) {
 	if !services.GetBoolSetting("register_enabled", true) {
 		utils.FailBadRequest(c, "暂未开放注册")
+		return
+	}
+	if !services.AllowAttempt("register:ip:"+c.ClientIP(), registerIPLimit, registerWindow) {
+		tooManyAttempts(c, "注册过于频繁，请稍后再试")
 		return
 	}
 
@@ -137,22 +166,28 @@ func Login(c *gin.Context) {
 		return
 	}
 
+	account := strings.TrimSpace(req.Username)
+	accountKey := "login:account:" + account
+	// 防在线爆破：IP 维度限制总量，账号维度限制单个账号
+	if !services.AllowAttempt("login:ip:"+c.ClientIP(), loginIPLimit, loginWindow) ||
+		!services.AllowAttempt(accountKey, loginAccountLimit, loginWindow) {
+		tooManyAttempts(c, "登录尝试过于频繁，请稍后再试")
+		return
+	}
+
 	var user models.User
-	err := database.DB.Where("username = ?", strings.TrimSpace(req.Username)).First(&user).Error
+	err := database.DB.Where("username = ?", account).First(&user).Error
 	if err != nil {
-		err = database.DB.Where("email = ?", strings.TrimSpace(req.Username)).First(&user).Error
+		err = database.DB.Where("email = ?", account).First(&user).Error
 	}
 	if err != nil {
-		err = database.DB.Where("phone = ?", strings.TrimSpace(req.Username)).First(&user).Error
+		err = database.DB.Where("phone = ?", account).First(&user).Error
 	}
-	if err != nil {
+	if err != nil || !utils.CheckPassword(user.Password, req.Password) {
 		utils.FailBadRequest(c, "用户名或密码错误")
 		return
 	}
-	if !utils.CheckPassword(user.Password, req.Password) {
-		utils.FailBadRequest(c, "用户名或密码错误")
-		return
-	}
+	services.ResetAttempts(accountKey)
 
 	token, err := utils.GenerateToken(user.ID, user.Role)
 	if err != nil {
@@ -200,6 +235,10 @@ func SendCode(c *gin.Context) {
 	account := strings.TrimSpace(req.Account)
 	if req.Scope == "" || (req.Scope != "register" && req.Scope != "reset" && req.Scope != "bind") {
 		utils.FailBadRequest(c, "验证码类型错误")
+		return
+	}
+	if !services.AllowAttempt("sendcode:ip:"+c.ClientIP(), sendCodeIPLimit, sendCodeWindow) {
+		tooManyAttempts(c, "验证码发送过于频繁，请稍后再试")
 		return
 	}
 
@@ -274,6 +313,11 @@ func ForgotPassword(c *gin.Context) {
 	}
 
 	account := strings.TrimSpace(req.Account)
+	if !services.AllowAttempt("forgot:ip:"+c.ClientIP(), forgotIPLimit, forgotWindow) ||
+		!services.AllowAttempt("forgot:account:"+account, forgotAccountLimit, forgotWindow) {
+		tooManyAttempts(c, "找回密码操作过于频繁，请稍后再试")
+		return
+	}
 
 	var user models.User
 	var err error

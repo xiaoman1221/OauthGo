@@ -31,7 +31,8 @@ func (p *MicrosoftProvider) GetUserInfo(code string) (*UserInfo, error) {
 		"client_id":     {p.cfg.ClientID},
 		"client_secret": {p.cfg.ClientSecret},
 		"redirect_uri":  {p.cfg.RedirectURL},
-		"scope":         {"User.Read"},
+		// 必须与授权请求里的 scope 一致：只传 User.Read 时部分租户会返回 invalid_resource
+		"scope": {"openid profile email User.Read"},
 	}, &token); err != nil {
 		return nil, err
 	}

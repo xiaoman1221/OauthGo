@@ -1,0 +1,97 @@
+package services
+
+import (
+	"time"
+
+	"OauthGo/utils"
+)
+
+// StateKind 标识一个 state 属于哪条登录流程。
+//
+// 重构前同一个 state 参数要在 4 个互不相干的内存 map 里「挨个试」
+// （AppSession / BindSession / OAuthCtx / 裸 state），加一条流程就得改分派链。
+// 现在只有一个存储，Kind 决定回调怎么走。
+type StateKind string
+
+const (
+	// StateKindApp 目标站点登录（彩虹 / REST 协议）
+	StateKindApp StateKind = "app"
+	// StateKindBind 用户中心绑定第三方账号
+	StateKindBind StateKind = "bind"
+	// StateKindOAuth 标准 OAuth2 / OIDC 授权流程
+	StateKindOAuth StateKind = "oauth"
+	// StateKindLogin 主站（控制台）第三方登录，无需额外载荷
+	StateKindLogin StateKind = "login"
+)
+
+const (
+	// stateTTL 各类 state 的有效期（用户从发起跳走到回到回调必须完成的时间）
+	stateTTL = 10 * time.Minute
+	// stateStoreMaxSize 授权上下文容量上限，防止未认证请求把内存刷满
+	stateStoreMaxSize = 1 << 16
+)
+
+// StateData 一次跨跳转的登录上下文。按 Kind 只使用对应字段。
+type StateData struct {
+	Kind  StateKind
+	App   AppSession
+	Bind  BindSession
+	OAuth OAuthCtx
+}
+
+var stateStore = NewExpiringStore[StateData](stateTTL, stateStoreMaxSize)
+
+// putState 生成随机 state 并保存上下文，返回 state 值。
+func putState(data StateData) string {
+	id := utils.RandomString(32)
+	stateStore.Set(id, data, stateTTL)
+	return id
+}
+
+// TakeState 取出并消费 state（一次性）。调用方按 data.Kind 分派。
+func TakeState(id string) (StateData, bool) {
+	if id == "" {
+		return StateData{}, false
+	}
+	return stateStore.Take(id)
+}
+
+// NewLoginState 为主站第三方登录生成 state（回调时无需额外上下文）。
+func NewLoginState() string {
+	return putState(StateData{Kind: StateKindLogin})
+}
+
+// CreateAppSession 创建目标站点登录会话并返回 state。
+func CreateAppSession(appID, providerName, typeName, redirectURI string) string {
+	return putState(StateData{
+		Kind: StateKindApp,
+		App: AppSession{
+			AppID:       appID,
+			Provider:    providerName,
+			Type:        typeName,
+			RedirectURI: redirectURI,
+		},
+	})
+}
+
+// CreateBindSession 创建账号绑定会话并返回 state。
+func CreateBindSession(userID uint, providerName string) string {
+	return putState(StateData{
+		Kind: StateKindBind,
+		Bind: BindSession{UserID: userID, Provider: providerName},
+	})
+}
+
+// CreateOAuthCtx 创建 OAuth2 授权上下文并返回其 ID（同时作为回调 state 与页面 ctx_id）。
+func CreateOAuthCtx(ctx OAuthCtx) string {
+	return putState(StateData{Kind: StateKindOAuth, OAuth: ctx})
+}
+
+// TakeOAuthCtx 按 ID 取出并消费授权上下文。
+func TakeOAuthCtx(id string) (OAuthCtx, bool) {
+	data, ok := TakeState(id)
+	if !ok || data.Kind != StateKindOAuth {
+		return OAuthCtx{}, false
+	}
+	return data.OAuth, true
+}

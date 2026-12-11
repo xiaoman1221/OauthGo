@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"OauthGo/config"
@@ -164,64 +163,28 @@ const (
 
 // PasskeySession 一次 WebAuthn 仪式的暂存数据
 type PasskeySession struct {
-	Kind      string
-	UserID    uint
-	Data      *webauthn.SessionData
-	CreatedAt time.Time
+	Kind   string
+	UserID uint
+	Data   *webauthn.SessionData
 }
 
-var passkeySessionStore = struct {
-	sync.RWMutex
-	m map[string]PasskeySession
-}{m: map[string]PasskeySession{}}
+const (
+	// passkeySessionTTL 仪式会话有效期（浏览器完成一次指纹/安全密钥验证的窗口）
+	passkeySessionTTL = 5 * time.Minute
+	// passkeySessionMaxSize 仪式会话容量上限
+	passkeySessionMaxSize = 1 << 14
+)
 
-const passkeySessionTTL = 5 * time.Minute
-
-func startPasskeySessionJanitor() {
-	go func() {
-		ticker := time.NewTicker(time.Minute)
-		defer ticker.Stop()
-		for range ticker.C {
-			passkeySessionStore.Lock()
-			for s, sess := range passkeySessionStore.m {
-				if time.Since(sess.CreatedAt) > passkeySessionTTL {
-					delete(passkeySessionStore.m, s)
-				}
-			}
-			passkeySessionStore.Unlock()
-		}
-	}()
-}
-
-func init() {
-	startPasskeySessionJanitor()
-}
+var passkeySessionStore = NewExpiringStore[PasskeySession](passkeySessionTTL, passkeySessionMaxSize)
 
 // StorePasskeySession 保存会话并返回 ID
 func StorePasskeySession(kind string, userID uint, data *webauthn.SessionData) string {
 	id := utils.RandomString(32)
-	passkeySessionStore.Lock()
-	passkeySessionStore.m[id] = PasskeySession{
-		Kind:      kind,
-		UserID:    userID,
-		Data:      data,
-		CreatedAt: time.Now(),
-	}
-	passkeySessionStore.Unlock()
+	passkeySessionStore.Set(id, PasskeySession{Kind: kind, UserID: userID, Data: data}, passkeySessionTTL)
 	return id
 }
 
 // GetPasskeySession 取出会话（一次性）
 func GetPasskeySession(id string) (PasskeySession, bool) {
-	passkeySessionStore.Lock()
-	defer passkeySessionStore.Unlock()
-	s, ok := passkeySessionStore.m[id]
-	if !ok {
-		return PasskeySession{}, false
-	}
-	delete(passkeySessionStore.m, id)
-	if time.Since(s.CreatedAt) > passkeySessionTTL {
-		return PasskeySession{}, false
-	}
-	return s, true
+	return passkeySessionStore.Take(id)
 }

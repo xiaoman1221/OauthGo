@@ -3,16 +3,21 @@ package providers
 import (
 	"crypto/ecdsa"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"math/big"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 )
 
 // AppleProvider Apple（Sign in with Apple）登录
@@ -51,11 +56,14 @@ func (p *AppleProvider) GetUserInfo(code string) (*UserInfo, error) {
 		return nil, err
 	}
 
-	claims, err := decodeIDTokenClaims(token.IDToken)
+	claims, err := p.verifyIDToken(token.IDToken)
 	if err != nil {
 		return nil, err
 	}
 	sub, _ := claims["sub"].(string)
+	if sub == "" {
+		return nil, fmt.Errorf("Apple id_token 缺少 sub")
+	}
 	email, _ := claims["email"].(string)
 
 	nickname := "Apple 用户"
@@ -129,7 +137,109 @@ func parseECPrivateKey(pemStr string) (*ecdsa.PrivateKey, error) {
 	return nil, fmt.Errorf("仅支持 P-256（ES256）私钥，请确认已导入 Apple 生成的 .p8 密钥")
 }
 
-// decodeIDTokenClaims 解码 JWT 的 payload 部分（不校验签名，仅用于提取字段）
+// Apple 公钥集合与签发方
+const (
+	appleJWKSURL     = "https://appleid.apple.com/auth/keys"
+	appleIssuer      = "https://appleid.apple.com"
+	appleJWKCacheTTL = time.Hour
+)
+
+// appleKeyCache Apple 公钥缓存（Apple 会轮换密钥，缓存 1 小时后重新拉取）
+var appleKeyCache = struct {
+	sync.Mutex
+	keys      map[string]*rsa.PublicKey
+	fetchedAt time.Time
+}{keys: map[string]*rsa.PublicKey{}}
+
+// verifyIDToken 用 Apple 公钥验签并校验 iss / aud / exp。
+// 早期版本只做 base64 解码就取 sub，等于信任客户端自称的身份。
+func (p *AppleProvider) verifyIDToken(idToken string) (map[string]interface{}, error) {
+	if strings.TrimSpace(idToken) == "" {
+		return nil, fmt.Errorf("Apple 未返回 id_token")
+	}
+	claims := jwt.MapClaims{}
+	token, err := jwt.ParseWithClaims(idToken, claims, func(t *jwt.Token) (interface{}, error) {
+		kid, _ := t.Header["kid"].(string)
+		return p.publicKeyForKid(kid)
+	},
+		jwt.WithValidMethods([]string{"RS256"}),
+		jwt.WithIssuer(appleIssuer),
+		jwt.WithAudience(p.cfg.ClientID),
+		jwt.WithExpirationRequired(),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("Apple id_token 校验失败: %w", err)
+	}
+	if !token.Valid {
+		return nil, fmt.Errorf("Apple id_token 无效")
+	}
+	return map[string]interface{}(claims), nil
+}
+
+// publicKeyForKid 返回公钥；缓存过期时重新拉取，拉取失败则退回旧缓存。
+func (p *AppleProvider) publicKeyForKid(kid string) (*rsa.PublicKey, error) {
+	appleKeyCache.Lock()
+	defer appleKeyCache.Unlock()
+
+	now := time.Now()
+	if now.Sub(appleKeyCache.fetchedAt) < appleJWKCacheTTL {
+		if key, ok := appleKeyCache.keys[kid]; ok {
+			return key, nil
+		}
+		// 缓存新鲜但没有这个 kid：不重复拉取，避免伪造 kid 触发高频外呼
+		return nil, fmt.Errorf("Apple 公钥列表中不存在 kid=%s", kid)
+	}
+
+	keys, err := p.fetchAppleKeys()
+	if err != nil {
+		if key, ok := appleKeyCache.keys[kid]; ok {
+			return key, nil
+		}
+		return nil, err
+	}
+	appleKeyCache.keys = keys
+	appleKeyCache.fetchedAt = now
+	if key, ok := keys[kid]; ok {
+		return key, nil
+	}
+	return nil, fmt.Errorf("Apple 公钥列表中不存在 kid=%s", kid)
+}
+
+// fetchAppleKeys 拉取并解析 Apple JWKS
+func (p *AppleProvider) fetchAppleKeys() (map[string]*rsa.PublicKey, error) {
+	var doc struct {
+		Keys []struct {
+			Kty string `json:"kty"`
+			Kid string `json:"kid"`
+			N   string `json:"n"`
+			E   string `json:"e"`
+		} `json:"keys"`
+	}
+	if err := getJSONClient(p.client, appleJWKSURL, nil, &doc); err != nil {
+		return nil, fmt.Errorf("拉取 Apple 公钥失败: %w", err)
+	}
+	keys := make(map[string]*rsa.PublicKey, len(doc.Keys))
+	for _, k := range doc.Keys {
+		if k.Kty != "RSA" || k.Kid == "" {
+			continue
+		}
+		n, err := base64.RawURLEncoding.DecodeString(k.N)
+		if err != nil {
+			continue
+		}
+		e, err := base64.RawURLEncoding.DecodeString(k.E)
+		if err != nil {
+			continue
+		}
+		keys[k.Kid] = &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(new(big.Int).SetBytes(e).Int64())}
+	}
+	if len(keys) == 0 {
+		return nil, fmt.Errorf("Apple 公钥集合为空")
+	}
+	return keys, nil
+}
+
+// decodeIDTokenClaims 解码 JWT 的 payload 部分（不校验签名，仅供测试与调试提取字段）
 func decodeIDTokenClaims(idToken string) (map[string]interface{}, error) {
 	parts := strings.Split(idToken, ".")
 	if len(parts) < 2 {

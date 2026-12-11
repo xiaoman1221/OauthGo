@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/table'
 import { ConfirmDialog } from '@/components/ui/confirm'
 import { usersApi, type User } from '@/lib/api'
+import { useUserStore } from '@/store/user'
 
 interface UserForm {
   id?: number
@@ -42,6 +43,7 @@ interface UserForm {
 }
 
 export default function Users() {
+  const me = useUserStore((s) => s.userInfo)
   const [users, setUsers] = useState<User[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
@@ -169,7 +171,8 @@ export default function Users() {
                       variant="ghost"
                       size="sm"
                       className="text-destructive hover:text-destructive"
-                      disabled={u.id === 1}
+                      disabled={u.id === me?.id}
+                      title={u.id === me?.id ? '不能删除当前登录的账号' : undefined}
                       onClick={() => setDeleteTarget(u)}
                     >
                       删除

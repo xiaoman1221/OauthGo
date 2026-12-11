@@ -14,7 +14,6 @@ import (
 
 	"OauthGo/config"
 	"OauthGo/models"
-	"OauthGo/utils"
 )
 
 // OAuthSigningKeySetting 平台 OAuth2/OIDC id_token 签名私钥（RS256）对应的系统设置项
@@ -36,7 +35,6 @@ const OAuthCodeTTL = 10 * time.Minute
 // 目标站点跳转 /authorize 后，由 state（即 ID）定位；渠道授权完成后凭
 // state 回到回调，随后据此签发授权码并 302 回目标站点。
 type OAuthCtx struct {
-	ID            string // 授权上下文 ID，同时作为回调 state
 	ClientID      string // app.AppID
 	RedirectURI   string
 	Scope         string
@@ -45,61 +43,6 @@ type OAuthCtx struct {
 	PKCEChallenge string // code_challenge（可选）
 	PKCEMethod    string // S256 / plain
 	Provider      string // 用户选择的渠道（wechat/qq/oauth2/...）
-	CreatedAt     time.Time
-}
-
-var oauthCtxStore = struct {
-	sync.RWMutex
-	m map[string]OAuthCtx
-}{m: map[string]OAuthCtx{}}
-
-const oauthCtxTTL = 10 * time.Minute
-
-func startOAuthCtxJanitor() {
-	go func() {
-		ticker := time.NewTicker(oauthCtxTTL)
-		defer ticker.Stop()
-		for range ticker.C {
-			oauthCtxStore.Lock()
-			for s, ctx := range oauthCtxStore.m {
-				if time.Since(ctx.CreatedAt) > oauthCtxTTL {
-					delete(oauthCtxStore.m, s)
-				}
-			}
-			oauthCtxStore.Unlock()
-		}
-	}()
-}
-
-func init() {
-	startOAuthCtxJanitor()
-}
-
-// CreateOAuthCtx 创建 OAuth2 授权上下文并返回其 ID
-func CreateOAuthCtx(ctx OAuthCtx) string {
-	if ctx.ID == "" {
-		ctx.ID = utils.RandomString(32)
-	}
-	ctx.CreatedAt = time.Now()
-	oauthCtxStore.Lock()
-	oauthCtxStore.m[ctx.ID] = ctx
-	oauthCtxStore.Unlock()
-	return ctx.ID
-}
-
-// ResolveOAuthCtx 按 ID 查找并消费授权上下文（一次性）
-func ResolveOAuthCtx(id string) (OAuthCtx, bool) {
-	oauthCtxStore.Lock()
-	defer oauthCtxStore.Unlock()
-	ctx, ok := oauthCtxStore.m[id]
-	if !ok {
-		return OAuthCtx{}, false
-	}
-	delete(oauthCtxStore.m, id)
-	if time.Since(ctx.CreatedAt) > oauthCtxTTL {
-		return OAuthCtx{}, false
-	}
-	return ctx, true
 }
 
 // oauthKeyCache 已加载的签名密钥缓存

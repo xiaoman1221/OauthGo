@@ -69,10 +69,13 @@ func TestValidateRedirect(t *testing.T) {
 		}
 	}
 
-	// 未配置白名单：允许任意 http(s)
+	// 未配置白名单：一律拒绝（否则任何空白名单应用都是开放重定向，授权码可被带去任意外部站点）
 	openApp := &models.App{Domains: ""}
-	if !ValidateRedirect("https://anything.com/x", openApp) {
-		t.Fatalf("未配置白名单应允许任意地址")
+	if ValidateRedirect("https://anything.com/x", openApp) {
+		t.Fatalf("未配置回调域名白名单时应拒绝回跳")
+	}
+	if ValidateRedirect("https://target.example.com/x", &models.App{Domains: "\n  \n"}) {
+		t.Fatalf("白名单只有空白字符时同样应拒绝")
 	}
 	if ValidateRedirect("javascript:alert(1)", openApp) {
 		t.Fatalf("非 http(s) 地址应拒绝")

@@ -61,7 +61,8 @@ export default function Providers() {
   const schema: ProviderSchema | null = useMemo(() => (form ? channelSchemaTyped(form.name) : null), [form])
 
   const openDialog = (row: Provider) => {
-    setForm({ ...row, main_site: !!row.main_site, enabled: !!row.enabled })
+    // 接口只回密钥占位符：输入框从空开始，留空提交即表示不修改已有密钥
+    setForm({ ...row, client_secret: '', main_site: !!row.main_site, enabled: !!row.enabled })
     try {
       const parsed = row.config ? (JSON.parse(row.config) as Record<string, unknown>) : {}
       parsed.use_proxy = !!parsed.use_proxy
@@ -220,7 +221,7 @@ export default function Providers() {
                   type="password"
                   value={form.client_secret}
                   onChange={(e) => setForm({ ...form, client_secret: e.target.value })}
-                  placeholder={form.client_secret ? '留空则不修改' : schema.secretPlaceholder}
+                  placeholder={form.client_secret_set ? '已保存，留空则不修改' : schema.secretPlaceholder}
                 />
               </div>
 

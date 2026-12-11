@@ -27,8 +27,13 @@ export default defineConfig({
     chunkSizeWarningLimit: 1000,
     rollupOptions: {
       output: {
-        manualChunks: {
-          'vendor': ['react', 'react-dom', 'react-router-dom']
+        // Vite 8（Rolldown）只接受函数形式的 manualChunks，
+        // 把 node_modules 统一拆到 vendor 分组以利于长期缓存。
+        manualChunks(id: string) {
+          if (id.includes('node_modules')) {
+            return 'vendor'
+          }
+          return undefined
         }
       }
     }

@@ -3,12 +3,14 @@ package handlers
 import (
 	"os"
 	"strconv"
+	"strings"
 
 	"OauthGo/database"
 	"OauthGo/models"
 	"OauthGo/utils"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // platformAccountLabel 根据登录方式返回账号标识名称
@@ -57,54 +59,48 @@ type loginRecordItem struct {
 	UIDValue string `json:"uid_value"`
 }
 
-// ListLoginRecords 登录记录分页查询
-func ListLoginRecords(c *gin.Context) {
-	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
-	if page < 1 {
-		page = 1
-	}
-	if pageSize < 1 || pageSize > 100 {
-		pageSize = 20
-	}
-
-	// 基础查询
-	query := database.DB.Model(&models.LoginRecord{})
-	// 非管理员限制：仅显示当前用户所拥有应用产生的登录记录
-	roleAny, _ := c.Get("role")
-	userAny, _ := c.Get("user_id")
-	role, _ := roleAny.(string)
-	if role != "admin" {
-		uid, _ := userAny.(uint)
-		var appIDs []uint
-		database.DB.Model(&models.App{}).Where("owner_id = ?", uid).Pluck("id", &appIDs)
-		if len(appIDs) == 0 {
-			utils.Success(c, gin.H{"list": []loginRecordItem{}, "total": 0})
-			return
+// loginScope 限定当前用户可见的登录记录：管理员可见全部，普通用户仅可见名下应用产生的记录。
+// 此前列表 / 单删 / 批删 / 导出各复制了一份同样的权限判断，导出还漏了状态过滤。
+func loginScope(c *gin.Context) func(*gorm.DB) *gorm.DB {
+	return func(db *gorm.DB) *gorm.DB {
+		if isAdmin(c) {
+			return db
 		}
-		query = query.Where("app_id IN ?", appIDs)
+		return db.Where("app_id IN (?)",
+			database.DB.Model(&models.App{}).Select("id").Where("owner_id = ?", currentUserID(c)))
 	}
+}
 
-	if appID := c.Query("app_id"); appID != "" {
-		// 若非管理员且指定 app_id，不属于用户的 app 则返回空
-		if role != "admin" {
-			uid, _ := userAny.(uint)
-			var cnt int64
-			database.DB.Model(&models.App{}).Where("id = ? AND owner_id = ?", appID, uid).Count(&cnt)
-			if cnt == 0 {
-				utils.Success(c, gin.H{"list": []loginRecordItem{}, "total": 0})
-				return
-			}
-		}
+// ownsApp 判断应用是否属于当前用户
+func ownsApp(c *gin.Context, appID uint) bool {
+	if appID == 0 {
+		return false
+	}
+	var count int64
+	database.DB.Model(&models.App{}).Where("id = ? AND owner_id = ?", appID, currentUserID(c)).Count(&count)
+	return count > 0
+}
+
+// loginFilters 列表与导出共用的筛选条件
+func loginFilters(c *gin.Context, query *gorm.DB) *gorm.DB {
+	if appID := strings.TrimSpace(c.Query("app_id")); appID != "" {
 		query = query.Where("app_id = ?", appID)
 	}
-	if keyword := c.Query("keyword"); keyword != "" {
-		query = query.Where("username LIKE ? OR nickname LIKE ? OR ip LIKE ?",
-			"%"+keyword+"%", "%"+keyword+"%", "%"+keyword+"%")
+	if keyword := strings.TrimSpace(c.Query("keyword")); keyword != "" {
+		like := "%" + keyword + "%"
+		query = query.Where("username LIKE ? OR nickname LIKE ? OR ip LIKE ?", like, like, like)
 	}
 	if status := c.Query("status"); status != "" {
 		query = query.Where("status = ?", status)
 	}
+	return query
+}
+
+// ListLoginRecords 登录记录分页查询
+func ListLoginRecords(c *gin.Context) {
+	page, pageSize := utils.ParsePagination(c)
+
+	query := loginFilters(c, database.DB.Model(&models.LoginRecord{}).Scopes(loginScope(c)))
 
 	var total int64
 	query.Count(&total)
@@ -136,21 +132,9 @@ func DeleteLoginRecord(c *gin.Context) {
 	}
 
 	// 权限校验：非管理员仅能删除属于自己应用的记录
-	roleAny, _ := c.Get("role")
-	userAny, _ := c.Get("user_id")
-	role, _ := roleAny.(string)
-	if role != "admin" {
-		uid, _ := userAny.(uint)
-		if rec.AppID == 0 {
-			utils.FailForbidden(c)
-			return
-		}
-		var cnt int64
-		database.DB.Model(&models.App{}).Where("id = ? AND owner_id = ?", rec.AppID, uid).Count(&cnt)
-		if cnt == 0 {
-			utils.FailForbidden(c)
-			return
-		}
+	if !isAdmin(c) && !ownsApp(c, rec.AppID) {
+		utils.FailForbidden(c)
+		return
 	}
 
 	if err := database.DB.Delete(&models.LoginRecord{}, id).Error; err != nil {
@@ -174,20 +158,11 @@ func BatchDeleteLoginRecords(c *gin.Context) {
 		return
 	}
 
-	roleAny, _ := c.Get("role")
-	userAny, _ := c.Get("user_id")
-	role, _ := roleAny.(string)
-	if role != "admin" {
-		uid, _ := userAny.(uint)
-		var appIDs []uint
-		database.DB.Model(&models.App{}).Where("owner_id = ?", uid).Pluck("id", &appIDs)
-		if len(appIDs) == 0 {
-			utils.FailForbidden(c)
-			return
-		}
-		var cnt int64
-		database.DB.Model(&models.LoginRecord{}).Where("id IN ? AND app_id IN ?", req.IDs, appIDs).Count(&cnt)
-		if cnt != int64(len(req.IDs)) {
+	// 非管理员：所选记录必须全部落在自己的数据范围内，否则整批拒绝
+	if !isAdmin(c) {
+		var count int64
+		database.DB.Model(&models.LoginRecord{}).Scopes(loginScope(c)).Where("id IN ?", req.IDs).Count(&count)
+		if count != int64(len(req.IDs)) {
 			utils.FailForbidden(c)
 			return
 		}
@@ -232,45 +207,9 @@ func serveLoginCSV(c *gin.Context, records []models.LoginRecord) {
 	c.File(tmpPath)
 }
 
-// serveEmptyLoginCSV 导出空 CSV（无权限/无数据时使用）
-func serveEmptyLoginCSV(c *gin.Context) {
-	serveLoginCSV(c, nil)
-}
-
 // ExportLoginRecords CSV 导出登录记录
 func ExportLoginRecords(c *gin.Context) {
-	query := database.DB.Model(&models.LoginRecord{})
-	// 非管理员限制：仅导出当前用户所拥有应用产生的登录记录
-	roleAny, _ := c.Get("role")
-	userAny, _ := c.Get("user_id")
-	role, _ := roleAny.(string)
-	if role != "admin" {
-		uid, _ := userAny.(uint)
-		var appIDs []uint
-		database.DB.Model(&models.App{}).Where("owner_id = ?", uid).Pluck("id", &appIDs)
-		if len(appIDs) == 0 {
-			serveEmptyLoginCSV(c)
-			return
-		}
-		query = query.Where("app_id IN ?", appIDs)
-	}
-
-	if appID := c.Query("app_id"); appID != "" {
-		if role != "admin" {
-			uid, _ := userAny.(uint)
-			var cnt int64
-			database.DB.Model(&models.App{}).Where("id = ? AND owner_id = ?", appID, uid).Count(&cnt)
-			if cnt == 0 {
-				serveEmptyLoginCSV(c)
-				return
-			}
-		}
-		query = query.Where("app_id = ?", appID)
-	}
-	if keyword := c.Query("keyword"); keyword != "" {
-		query = query.Where("username LIKE ? OR nickname LIKE ? OR ip LIKE ?",
-			"%"+keyword+"%", "%"+keyword+"%", "%"+keyword+"%")
-	}
+	query := loginFilters(c, database.DB.Model(&models.LoginRecord{}).Scopes(loginScope(c)))
 
 	var records []models.LoginRecord
 	query.Order("id desc").Find(&records)

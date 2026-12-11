@@ -119,6 +119,12 @@ func UpdateProfile(c *gin.Context) {
 		utils.FailInternal(c, "保存失败")
 		return
 	}
+	// Updates(map) 不会回填结构体，必须重查，否则返回的是修改前的旧数据
+	// （前端会把它直接写回 store，表现为「保存成功但界面没变」）。
+	if err := database.DB.First(&user, user.ID).Error; err != nil {
+		utils.FailInternal(c, "保存失败")
+		return
+	}
 	utils.Success(c, user)
 }
 

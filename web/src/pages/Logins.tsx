@@ -273,7 +273,6 @@ export default function Logins() {
                 </dd>
               </div>
               <DetailItem label="IP" value={detail.ip || '-'} mono />
-              <DetailItem label="归属地" value={detail.location || '-'} />
               <div>
                 <dt className="text-xs text-muted-foreground">状态</dt>
                 <dd className="mt-1">

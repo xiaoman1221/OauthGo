@@ -5,7 +5,7 @@ name: Release
 #   2. 推送 master 分支且提交信息包含版本号（如 "release: v1.0.0"）
 #
 # 双环境自适应（按 github.server_url 区分）：
-#   - GitHub（https://github.com）：setup-node 装 Node 20 + npm 缓存，创建 GitHub Release，
+#   - GitHub（https://github.com）：setup-node 装 Node 22 + npm 缓存，创建 GitHub Release，
 #     推送 GHCR / Docker Hub 多架构镜像
 #   - 私有环境（其它 server_url，如 Forgejo/Gitea）：跳过 setup-node（联网装 Node 常因无外网失败，
 #     直接用 runner 自带的 Node）、跳过 Docker（无 ghcr/Docker Hub 凭据），
@@ -53,19 +53,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # GitHub 官方 runner：由 setup-node 安装 Node 20 并缓存 npm 依赖。
+      # GitHub 官方 runner：由 setup-node 安装 Node 22 并缓存 npm 依赖（Vite 8 要求 Node ^20.19 或 >=22.12）。
       # 注意 cache-dependency-path 必须指向 web/ 下的 lockfile，否则 setup-node 会因
       # 仓库根目录找不到 lockfile 而直接失败（历史故障原因）。
       - uses: actions/setup-node@v4
         if: github.server_url == 'https://github.com'
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Check Node.js
         run: |
           if ! command -v node >/dev/null 2>&1; then
-            echo "::error::未找到 Node.js：私有 runner 请预装 Node 20+，或放通 nodejs.org 访问"
+            echo "::error::未找到 Node.js：私有 runner 请预装 Node 22+，或放通 nodejs.org 访问"
             exit 1
           fi
           node -v && npm -v

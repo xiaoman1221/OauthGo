@@ -91,7 +91,9 @@ export interface Provider {
   display_name: string
   category: string
   client_id: string
+  /** 已配置时为 ******** 占位符，不再回传明文 */
   client_secret: string
+  client_secret_set: boolean
   config: string
   enabled: boolean
   main_site: boolean

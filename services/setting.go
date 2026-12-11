@@ -83,10 +83,10 @@ func GetIntSetting(key string, defaultValue int) int {
 	return i
 }
 
-// SetSetting 写入设置并更新缓存
-func SetSetting(key, value string) {
+// SetSetting 写入设置并更新缓存；key 不在默认设置清单中时返回 false（不写入）。
+func SetSetting(key, value string) bool {
 	if _, ok := models.DefaultSettingDefsMap()[key]; !ok {
-		return
+		return false
 	}
 
 	var setting models.Setting
@@ -99,4 +99,5 @@ func SetSetting(key, value string) {
 	settingCache.Lock()
 	settingCache.m[key] = value
 	settingCache.Unlock()
+	return true
 }

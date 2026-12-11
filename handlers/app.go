@@ -155,18 +155,14 @@ func sampleParamsToJSON(params map[string]string) string {
 
 // ListApps 应用列表
 func ListApps(c *gin.Context) {
-	roleAny, _ := c.Get("role")
-	userAny, _ := c.Get("user_id")
-	role, _ := roleAny.(string)
 	var apps []models.App
-	if role == "admin" {
+	if isAdmin(c) {
 		if err := database.DB.Order("id desc").Find(&apps).Error; err != nil {
 			utils.FailInternal(c, "查询失败")
 			return
 		}
 	} else {
-		uid, _ := userAny.(uint)
-		if err := database.DB.Where("owner_id = ?", uid).Order("id desc").Find(&apps).Error; err != nil {
+		if err := database.DB.Where("owner_id = ?", currentUserID(c)).Order("id desc").Find(&apps).Error; err != nil {
 			utils.FailInternal(c, "查询失败")
 			return
 		}
@@ -191,15 +187,9 @@ func GetApp(c *gin.Context) {
 		utils.FailNotFound(c, "应用不存在")
 		return
 	}
-	roleAny, _ := c.Get("role")
-	userAny, _ := c.Get("user_id")
-	role, _ := roleAny.(string)
-	if role != "admin" {
-		uid, _ := userAny.(uint)
-		if app.OwnerID != uid {
-			utils.FailForbidden(c)
-			return
-		}
+	if !isAdmin(c) && app.OwnerID != currentUserID(c) {
+		utils.FailForbidden(c)
+		return
 	}
 	utils.Success(c, appView(&app))
 }
@@ -217,11 +207,8 @@ func CreateApp(c *gin.Context) {
 	}
 
 	// 权限与配额校验
-	roleAny, _ := c.Get("role")
-	userAny, _ := c.Get("user_id")
-	role, _ := roleAny.(string)
-	uid, _ := userAny.(uint)
-	if role != "admin" {
+	uid := currentUserID(c)
+	if !isAdmin(c) {
 		max := services.GetIntSetting("user_max_apps", 5)
 		var cnt int64
 		database.DB.Model(&models.App{}).Where("owner_id = ?", uid).Count(&cnt)
@@ -287,12 +274,8 @@ func UpdateApp(c *gin.Context) {
 		utils.FailNotFound(c, "应用不存在")
 		return
 	}
-	roleAny, _ := c.Get("role")
-	userAny, _ := c.Get("user_id")
-	role, _ := roleAny.(string)
-	if role != "admin" {
-		uid, _ := userAny.(uint)
-		if app.OwnerID != uid {
+	if !isAdmin(c) {
+		if app.OwnerID != currentUserID(c) {
 			utils.FailForbidden(c)
 			return
 		}
@@ -344,22 +327,17 @@ func DeleteApp(c *gin.Context) {
 		utils.FailNotFound(c, "应用不存在")
 		return
 	}
-	roleAny, _ := c.Get("role")
-	userAny, _ := c.Get("user_id")
-	role, _ := roleAny.(string)
-	if role != "admin" {
-		uid, _ := userAny.(uint)
-		if app.OwnerID != uid {
-			utils.FailForbidden(c)
-			return
-		}
+	if !isAdmin(c) && app.OwnerID != currentUserID(c) {
+		utils.FailForbidden(c)
+		return
 	}
 
 	if err := database.DB.Delete(&models.App{}, id).Error; err != nil {
 		utils.FailInternal(c, "删除应用失败")
 		return
 	}
-	// 级联清理该应用在 OAuth2/OIDC 流程中的授权码与令牌，防止孤儿数据与残留访问能力
+	// 级联清理该应用的登录记录与 OAuth2/OIDC 授权码、令牌，防止孤儿数据与残留访问能力
+	database.DB.Where("app_id = ?", app.ID).Delete(&models.LoginRecord{})
 	database.DB.Where("client_id = ?", app.AppID).Delete(&models.OAuthCode{})
 	database.DB.Where("client_id = ?", app.AppID).Delete(&models.OAuthAccessToken{})
 	database.DB.Where("client_id = ?", app.AppID).Delete(&models.OAuthRefreshToken{})

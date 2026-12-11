@@ -2,76 +2,16 @@ package services
 
 import (
 	"errors"
-	"sync"
-	"time"
 
 	"OauthGo/database"
 	"OauthGo/models"
 	"OauthGo/providers"
-	"OauthGo/utils"
 )
 
 // BindSession 一次「登录账号绑定」会话
 type BindSession struct {
-	UserID    uint
-	Provider  string
-	CreatedAt time.Time
-}
-
-var bindSessionStore = struct {
-	sync.RWMutex
-	m map[string]BindSession
-}{m: map[string]BindSession{}}
-
-const bindSessionTTL = 10 * time.Minute
-
-// startBindSessionJanitor 定期清理过期会话，避免未完成的绑定会话无限累积
-func startBindSessionJanitor() {
-	go func() {
-		ticker := time.NewTicker(bindSessionTTL)
-		defer ticker.Stop()
-		for range ticker.C {
-			bindSessionStore.Lock()
-			for s, sess := range bindSessionStore.m {
-				if time.Since(sess.CreatedAt) > bindSessionTTL {
-					delete(bindSessionStore.m, s)
-				}
-			}
-			bindSessionStore.Unlock()
-		}
-	}()
-}
-
-func init() {
-	startBindSessionJanitor()
-}
-
-// CreateBindSession 创建绑定会话并返回 state（由渠道回调带回）
-func CreateBindSession(userID uint, providerName string) string {
-	state := utils.RandomString(32)
-	bindSessionStore.Lock()
-	bindSessionStore.m[state] = BindSession{
-		UserID:    userID,
-		Provider:  providerName,
-		CreatedAt: time.Now(),
-	}
-	bindSessionStore.Unlock()
-	return state
-}
-
-// ResolveBindSession 按 state 查找并消费绑定会话（一次性）
-func ResolveBindSession(state string) (BindSession, bool) {
-	bindSessionStore.Lock()
-	defer bindSessionStore.Unlock()
-	s, ok := bindSessionStore.m[state]
-	if !ok {
-		return BindSession{}, false
-	}
-	delete(bindSessionStore.m, state)
-	if time.Since(s.CreatedAt) > bindSessionTTL {
-		return BindSession{}, false
-	}
-	return s, true
+	UserID   uint
+	Provider string
 }
 
 // BindProviderAccount 将第三方账号绑定到当前用户

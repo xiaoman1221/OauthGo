@@ -135,7 +135,18 @@ export default function Apps() {
     try {
       const raw = isAdmin ? await providersApi.list() : await providersApi.public()
       const list = Array.isArray(raw)
-        ? raw.map((r) => ({ id: 0, ...r, enabled: true, main_site: true, sort: 0, client_id: '', client_secret: '', config: '', callback_url: '' }))
+        ? raw.map((r) => ({
+            id: 0,
+            ...r,
+            enabled: true,
+            main_site: true,
+            sort: 0,
+            client_id: '',
+            client_secret: '',
+            client_secret_set: false,
+            config: '',
+            callback_url: ''
+          }))
         : (raw as { list: Provider[] }).list
       setProviders(list || [])
     } catch {
@@ -158,6 +169,10 @@ export default function Apps() {
   }, [load, loadProviders])
 
   const providerOptions = useMemo(() => providers.map((p) => ({ name: p.name, display_name: p.display_name })), [providers])
+
+  // 标签优先取渠道接口返回的 display_name，本地表只作为兜底：
+  // 后端新增渠道时前端不会继续显示裸 name。
+  const typeLabel = (name: string) => providers.find((p) => p.name === name)?.display_name || TYPE_LABELS[name] || name
 
   const allTypesSelected = providerOptions.length > 0 && providerOptions.every((p) => form.types.includes(p.name))
   const allTypesIndeterminate = form.types.length > 0 && !allTypesSelected
@@ -386,7 +401,7 @@ export default function Apps() {
                   <div className="flex flex-wrap gap-1">
                     {(app.types || []).slice(0, 4).map((t) => (
                       <Badge key={t} variant="secondary" className="font-normal">
-                        {TYPE_LABELS[t] || t}
+                        {typeLabel(t)}
                       </Badge>
                     ))}
                     {(app.types || []).length > 4 && (

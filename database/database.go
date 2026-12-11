@@ -66,16 +66,32 @@ func migrate() {
 	}
 }
 
-// backfillAppDomains 将旧版 redirect_url / callback_url 迁移为回调白名单域名，并移除旧列
+// backfillAppDomains 将旧版 redirect_url / callback_url 迁移为回调白名单域名，并移除旧列。
+// 先判断旧列是否存在：全新库上无条件 SELECT 旧列会打出一条误导性的 SQL 错误日志。
 func backfillAppDomains() {
+	m := DB.Migrator()
+	hasRedirect := m.HasColumn(&models.App{}, "redirect_url")
+	hasCallback := m.HasColumn(&models.App{}, "callback_url")
+	if !hasRedirect && !hasCallback {
+		return
+	}
+
+	columns := []string{"id"}
+	if hasRedirect {
+		columns = append(columns, "redirect_url")
+	}
+	if hasCallback {
+		columns = append(columns, "callback_url")
+	}
+
 	var rows []struct {
 		ID          uint
 		RedirectURL string
 		CallbackURL string
 	}
 	//noinspection SqlDialectInspection
-	if err := DB.Raw("SELECT id, redirect_url, callback_url FROM apps").Scan(&rows).Error; err != nil {
-		return // 旧列不存在，跳过
+	if err := DB.Select(strings.Join(columns, ", ")).Table("apps").Scan(&rows).Error; err != nil {
+		return
 	}
 	for _, r := range rows {
 		list := []string{}
@@ -88,12 +104,15 @@ func backfillAppDomains() {
 			DB.Model(&models.App{}).Where("id = ?", r.ID).Update("domains", strings.Join(list, "\n"))
 		}
 	}
-	m := DB.Migrator()
-	if m.HasColumn(&models.App{}, "redirect_url") {
-		_ = m.DropColumn(&models.App{}, "redirect_url")
+	if hasRedirect {
+		if err := m.DropColumn(&models.App{}, "redirect_url"); err != nil {
+			log.Printf("移除旧列 redirect_url 失败（不影响运行）: %v", err)
+		}
 	}
-	if m.HasColumn(&models.App{}, "callback_url") {
-		_ = m.DropColumn(&models.App{}, "callback_url")
+	if hasCallback {
+		if err := m.DropColumn(&models.App{}, "callback_url"); err != nil {
+			log.Printf("移除旧列 callback_url 失败（不影响运行）: %v", err)
+		}
 	}
 }
 
@@ -118,13 +137,22 @@ func orValue(v, fallback string) string {
 	return fallback
 }
 
-// backfillUserProfile 为旧版本用户补齐昵称与密码标记
+// backfillUserProfile 为旧版本用户补齐昵称与密码标记。
+//
+// 注意 NULL：password_set 是后加的列，AutoMigrate 给存量行留下的是 NULL，
+// 而 SQL 里 NULL = false 不成立——只写 "password_set = false" 会一条都匹配不到，
+// 结果是老用户被当成「未设置密码」（修改密码时跳过原密码校验）。
 func backfillUserProfile() {
 	var users []models.User
-	DB.Where("nickname = ''").Find(&users)
+	DB.Where("nickname = '' OR nickname IS NULL").Find(&users)
 	for _, user := range users {
-		DB.Model(&user).Update("nickname", user.Username)
+		if user.Username != "" {
+			DB.Model(&user).Update("nickname", user.Username)
+		}
 	}
+
+	// 先归一化 NULL，再按「有密码」回填标记
+	DB.Model(&models.User{}).Where("password_set IS NULL").Update("password_set", false)
 	DB.Model(&models.User{}).Where("password != '' AND password_set = ?", false).
 		Update("password_set", true)
 }
@@ -141,7 +169,9 @@ func dropLegacyIndexes() {
 	}
 }
 
-// seedAdmin 首次启动创建默认管理员账号 admin / 123456
+// seedAdmin 首次启动创建默认管理员账号 admin。
+// 密码随机生成并且只在本次启动的日志里打印一次：早期版本用的是公开的
+// admin / 123456，任何「装完就上公网」的实例都会被直接接管。
 func seedAdmin() {
 	var count int64
 	DB.Model(&models.User{}).Count(&count)
@@ -149,7 +179,8 @@ func seedAdmin() {
 		return
 	}
 
-	hash, err := utils.HashPassword("123456")
+	password := utils.RandomString(16)
+	hash, err := utils.HashPassword(password)
 	if err != nil {
 		log.Fatalf("创建默认管理员失败: %v", err)
 	}
@@ -162,7 +193,7 @@ func seedAdmin() {
 	if err := DB.Create(&user).Error; err != nil {
 		log.Fatalf("创建默认管理员失败: %v", err)
 	}
-	log.Println("已创建默认管理员账号: admin / 123456（请登录后立即修改）")
+	log.Printf("已创建默认管理员账号: admin / %s（密码仅本次启动打印，请登录后立即修改）", password)
 }
 
 // seedSettings 播种默认系统设置

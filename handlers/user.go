@@ -168,6 +168,11 @@ func UpdateUser(c *gin.Context) {
 		utils.FailInternal(c, "更新用户失败")
 		return
 	}
+	// Updates(map) 不回填结构体，重查后返回真实结果
+	if err := database.DB.First(&user, user.ID).Error; err != nil {
+		utils.FailInternal(c, "更新用户失败")
+		return
+	}
 	utils.Success(c, user)
 }
 
@@ -179,25 +184,47 @@ func DeleteUser(c *gin.Context) {
 		return
 	}
 
-	if id == 1 {
-		utils.FailBadRequest(c, "不能删除默认管理员")
+	if current, ok := c.Get("user_id"); ok {
+		if uid, ok := current.(uint); ok && uid == uint(id) {
+			utils.FailBadRequest(c, "不能删除当前登录的账号")
+			return
+		}
+	}
+
+	var user models.User
+	if err := database.DB.First(&user, id).Error; err != nil {
+		utils.FailNotFound(c, "用户不存在")
 		return
 	}
-	if err := database.DB.Delete(&models.User{}, id).Error; err != nil {
+	// 至少保留一个管理员。早期用固定的 id == 1 判断「默认管理员」，
+	// 换库 / 数据迁移后这个假设并不成立。
+	if user.Role == "admin" {
+		var admins int64
+		database.DB.Model(&models.User{}).Where("role = ?", "admin").Count(&admins)
+		if admins <= 1 {
+			utils.FailBadRequest(c, "不能删除最后一个管理员")
+			return
+		}
+	}
+
+	if err := database.DB.Delete(&user).Error; err != nil {
 		utils.FailInternal(c, "删除用户失败")
 		return
 	}
-	// 级联清理该用户的第三方绑定、Passkey、登录会话、OAuth 授权码/令牌与名下应用，避免孤儿数据
-	// （名下应用的授权码与令牌一并清理，防止残留访问能力）
+
+	// 级联清理该用户的第三方绑定、Passkey、登录会话与 OAuth 授权码/令牌
 	database.DB.Where("user_id = ?", id).Delete(&models.ProviderAccount{})
 	database.DB.Where("user_id = ?", id).Delete(&models.PasskeyCredential{})
 	database.DB.Where("user_id = ?", id).Delete(&models.UserSession{})
 	database.DB.Where("user_id = ?", id).Delete(&models.OAuthCode{})
 	database.DB.Where("user_id = ?", id).Delete(&models.OAuthAccessToken{})
 	database.DB.Where("user_id = ?", id).Delete(&models.OAuthRefreshToken{})
+
+	// 名下应用：连同授权码/令牌与登录记录一并清理，避免孤儿数据与残留访问能力
 	var apps []models.App
 	database.DB.Where("owner_id = ?", id).Find(&apps)
 	for _, app := range apps {
+		database.DB.Where("app_id = ?", app.ID).Delete(&models.LoginRecord{})
 		database.DB.Where("client_id = ?", app.AppID).Delete(&models.OAuthCode{})
 		database.DB.Where("client_id = ?", app.AppID).Delete(&models.OAuthAccessToken{})
 		database.DB.Where("client_id = ?", app.AppID).Delete(&models.OAuthRefreshToken{})

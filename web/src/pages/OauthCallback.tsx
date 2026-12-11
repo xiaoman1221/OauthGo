@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { authApi } from '@/lib/api'
@@ -11,8 +11,14 @@ export default function OauthCallback() {
   const setUserInfo = useUserStore((s) => s.setUserInfo)
   const fetchUser = useUserStore((s) => s.fetchUser)
   const [status, setStatus] = useState('第三方登录中，请稍候…')
+  // React.StrictMode 下 effect 会执行两次，而一次性登录码只能兑换一次：
+  // 第二次必然失败并弹出错误提示。这里保证每次挂载只执行一次。
+  const startedRef = useRef(false)
 
   useEffect(() => {
+    if (startedRef.current) return
+    startedRef.current = true
+
     const code = params.get('code')
     const token = params.get('token')
     if (!code && !token) {

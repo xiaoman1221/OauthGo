@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"OauthGo/database"
@@ -81,65 +80,6 @@ type AppSession struct {
 	Provider    string
 	Type        string // 请求中的类型名（与协议一致）
 	RedirectURI string
-	CreatedAt   time.Time
-}
-
-var appSessionStore = struct {
-	sync.RWMutex
-	m map[string]AppSession
-}{m: map[string]AppSession{}}
-
-const appSessionTTL = 10 * time.Minute
-
-// startAppSessionJanitor 定期清理过期会话，避免未完成的登录会话无限累积
-func startAppSessionJanitor() {
-	go func() {
-		ticker := time.NewTicker(appSessionTTL)
-		defer ticker.Stop()
-		for range ticker.C {
-			appSessionStore.Lock()
-			for s, sess := range appSessionStore.m {
-				if time.Since(sess.CreatedAt) > appSessionTTL {
-					delete(appSessionStore.m, s)
-				}
-			}
-			appSessionStore.Unlock()
-		}
-	}()
-}
-
-func init() {
-	startAppSessionJanitor()
-}
-
-// CreateAppSession 创建应用登录会话并返回 state（由渠道回调带回）
-func CreateAppSession(appID, providerName, typeName, redirectURI string) string {
-	state := utils.RandomString(32)
-	appSessionStore.Lock()
-	appSessionStore.m[state] = AppSession{
-		AppID:       appID,
-		Provider:    providerName,
-		Type:        typeName,
-		RedirectURI: redirectURI,
-		CreatedAt:   time.Now(),
-	}
-	appSessionStore.Unlock()
-	return state
-}
-
-// ResolveAppSession 按 state 查找并消费应用登录会话（一次性）
-func ResolveAppSession(state string) (AppSession, bool) {
-	appSessionStore.Lock()
-	defer appSessionStore.Unlock()
-	s, ok := appSessionStore.m[state]
-	if !ok {
-		return AppSession{}, false
-	}
-	delete(appSessionStore.m, state)
-	if time.Since(s.CreatedAt) > appSessionTTL {
-		return AppSession{}, false
-	}
-	return s, true
 }
 
 // GetAppByID 按 appid 查找启用中的应用
@@ -190,8 +130,11 @@ func NormalizeDomains(raw string) (string, string) {
 }
 
 // ValidateRedirect 校验回跳地址是否在白名单域名内（区分子域名）。
-// 域名匹配规则：redirect_uri 的 host 等于白名单域名，或以「.域名」结尾（即其子域名）；
-// 未配置白名单时允许任意 http(s) 地址。
+// 域名匹配规则：redirect_uri 的 host 等于白名单域名，或以「.域名」结尾（即其子域名）。
+//
+// 未配置白名单时一律拒绝：早期版本在这里 return true，等于任何注册用户建一个
+// 空白名单应用就能构造「平台认可」的开放重定向（授权码也会被送到任意外部站点）。
+// 需要放行时请在应用里显式配置回调域名。
 func ValidateRedirect(redirectURI string, app *models.App) bool {
 	if redirectURI == "" {
 		return false
@@ -212,7 +155,7 @@ func ValidateRedirect(redirectURI string, app *models.App) bool {
 		}
 	}
 	if len(domains) == 0 {
-		return true
+		return false
 	}
 	for _, d := range domains {
 		if host == d || strings.HasSuffix(host, "."+d) {
@@ -314,15 +257,30 @@ func QueryUserBySocialUID(appID, typeName, socialUID string) (*models.LoginRecor
 	}
 
 	q := database.DB.Where("app_id = ? AND open_id = ?", app.ID, socialUID)
-	// 彩虹协议 act=query 携带 type（登录类型），按其精确过滤，避免不同渠道 openid 撞库串号
+	// 彩虹协议 act=query 携带 type（登录类型），按其精确过滤，避免不同渠道 openid 撞库串号。
+	// 登录记录的 platform 列历史上存过彩虹类型名（wx）与 provider 名（wechat）两种值，
+	// 这里同时匹配两者以兼容存量数据。
 	if typeName != "" {
-		q = q.Where("platform = ?", typeName)
+		q = q.Where("platform IN ?", platformAliases(typeName, app.Mode))
 	}
 	var record models.LoginRecord
 	if err := q.Order("id desc").First(&record).Error; err != nil {
 		return nil, errors.New("未查询到用户登录记录")
 	}
 	return &record, nil
+}
+
+// platformAliases 返回某个登录类型在登录记录里可能出现的 platform 取值：
+// 传入值本身、它对应的 provider 名（wx -> wechat）、以及它的彩虹类型名（wechat -> wx）。
+func platformAliases(typeName, mode string) []string {
+	aliases := []string{typeName}
+	if providerName, ok := ResolveType(typeName, mode); ok && providerName != typeName {
+		aliases = append(aliases, providerName)
+	}
+	if rainbowType := RainbowTypeName(typeName); rainbowType != typeName {
+		aliases = append(aliases, rainbowType)
+	}
+	return aliases
 }
 
 func extraString(m map[string]interface{}, key string) string {

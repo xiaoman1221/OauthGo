@@ -24,8 +24,11 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 
 function RequireAdmin({ children }: { children: React.ReactNode }) {
   const userInfo = useUserStore((s) => s.userInfo)
-  // 页面刷新后 userInfo 尚未加载，等待 fetchUser 完成后校验，避免误跳转
-  if (userInfo === null) return <LoadingScreen label="权限校验中…" />
+  const initialized = useUserStore((s) => s.initialized)
+  // 页面刷新后 userInfo 尚未加载：等待 fetchUser 完成（成功或失败）再判定，
+  // 否则加载失败的请求会让页面永远停在骨架屏上。
+  if (!initialized) return <LoadingScreen label="权限校验中…" />
+  if (userInfo === null) return <Navigate to="/login" replace />
   if (userInfo.role !== 'admin') return <Navigate to="/dashboard" replace />
   return <>{children}</>
 }

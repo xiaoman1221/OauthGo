@@ -21,24 +21,7 @@ func rainbowResponse(c *gin.Context, code int, msg, typeName string, data gin.H)
 	c.JSON(http.StatusOK, body)
 }
 
-// resolveApp 校验应用、appkey 与模式是否允许指定协议
-func resolveApp(appID, appKey string, allowedMode ...string) (*models.App, string) {
-	app, err := services.GetAppByID(appID)
-	if err != nil {
-		return nil, err.Error()
-	}
-	if appKey == "" || !oauth2SecretEqual(app.AppKey, appKey) {
-		return nil, "appkey 校验失败"
-	}
-	for _, m := range allowedMode {
-		if app.Mode == m {
-			return app, ""
-		}
-	}
-	return nil, "该应用未开启此协议"
-}
-
-// resolveAppMode 仅校验应用与模式（身份由服务端签名校验）
+// resolveAppMode 校验应用存在且允许指定协议（调用方自行校验身份）
 func resolveAppMode(appID string, allowedMode ...string) (*models.App, string) {
 	app, err := services.GetAppByID(appID)
 	if err != nil {
@@ -50,6 +33,18 @@ func resolveAppMode(appID string, allowedMode ...string) (*models.App, string) {
 		}
 	}
 	return nil, "该应用未开启此协议"
+}
+
+// resolveApp 在 resolveAppMode 的基础上校验 appkey（彩虹协议用）
+func resolveApp(appID, appKey string, allowedMode ...string) (*models.App, string) {
+	app, msg := resolveAppMode(appID, allowedMode...)
+	if app == nil {
+		return nil, msg
+	}
+	if appKey == "" || !oauth2SecretEqual(app.AppKey, appKey) {
+		return nil, "appkey 校验失败"
+	}
+	return app, ""
 }
 
 // buildLoginURL 构建跳转授权地址（应用登录会话）
@@ -142,7 +137,12 @@ func RainbowConnect(c *gin.Context) {
 			rainbowResponse(c, 1, err.Error(), typeName, nil)
 			return
 		}
-		rainbowResponse(c, 0, "succ", record.Platform, gin.H{
+		// 回显请求里的 type（缺失时才回退到记录值），保持与接入方约定的协议表面一致
+		echoType := typeName
+		if echoType == "" {
+			echoType = record.Platform
+		}
+		rainbowResponse(c, 0, "succ", echoType, gin.H{
 			"social_uid": record.OpenID,
 			"faceimg":    record.Avatar,
 			"nickname":   record.Nickname,
@@ -273,8 +273,13 @@ func RESTQuery(c *gin.Context) {
 		restFail(c, 1, err.Error())
 		return
 	}
+	// 回显请求里的 type（缺失时才回退到记录值）
+	echoType := params["type"]
+	if echoType == "" {
+		echoType = record.Platform
+	}
 	restOK(c, gin.H{
-		"type":     record.Platform,
+		"type":     echoType,
 		"openid":   record.OpenID,
 		"nickname": record.Nickname,
 		"avatar":   record.Avatar,

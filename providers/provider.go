@@ -49,39 +49,101 @@ type Meta struct {
 	Name        string
 	DisplayName string
 	Category    string // social / enterprise
+	IDLabel     string // 界面与错误提示中主凭据的名称（AppID / Client ID / CorpID ...）
 }
 
-// All 返回所有支持的渠道
+// channel 渠道注册项：元数据 + 构造函数。
+//
+// 重构前渠道信息分散在 All() 的列表、New() 的 switch 和 handlers 的
+// providerIDLabel() 各写一份，新增渠道要同步改三处且容易漏。现在只有这一张表，
+// All / FindMeta / New / 界面文案全部由它派生。
+type channel struct {
+	Meta
+	new func(Config) Provider
+}
+
+// channels 所有支持的渠道（顺序即预置排序）
+var channels = []channel{
+	{meta("wechat", "微信", "social", "AppID"), func(cfg Config) Provider {
+		return &WeChatProvider{cfg: cfg}
+	}},
+	{meta("wechat_miniprogram", "微信小程序", "social", "AppID"), func(cfg Config) Provider {
+		return &WeChatMiniProgramProvider{cfg: cfg}
+	}},
+	{meta("qq", "QQ", "social", "APP ID"), func(cfg Config) Provider {
+		return &QQProvider{cfg: cfg}
+	}},
+	{meta("weibo", "微博", "social", "App Key"), func(cfg Config) Provider {
+		return &WeiboProvider{cfg: cfg}
+	}},
+	{meta("gitee", "Gitee", "social", "ClientID"), func(cfg Config) Provider {
+		return &GiteeProvider{cfg: cfg}
+	}},
+	{meta("douyin", "抖音", "social", "Client Key"), func(cfg Config) Provider {
+		return &DouyinProvider{cfg: cfg}
+	}},
+	{meta("baidu", "百度", "social", "API Key"), func(cfg Config) Provider {
+		return &BaiduProvider{cfg: cfg}
+	}},
+	{meta("alipay", "支付宝", "social", "ClientID"), func(cfg Config) Provider {
+		return &AlipayProvider{cfg: cfg}
+	}},
+	{meta("dingtalk", "钉钉", "enterprise", "ClientID"), func(cfg Config) Provider {
+		return &DingTalkProvider{cfg: cfg}
+	}},
+	{meta("wecom", "企业微信", "enterprise", "CorpID"), func(cfg Config) Provider {
+		return &WeComProvider{cfg: cfg}
+	}},
+	{meta("lark", "飞书", "enterprise", "App ID"), func(cfg Config) Provider {
+		return &LarkProvider{cfg: cfg}
+	}},
+	{meta("infoflow", "如流", "enterprise", "AppID"), func(cfg Config) Provider {
+		return &InfoflowProvider{cfg: cfg}
+	}},
+	{meta("google", "Google", "social", "Client ID"), func(cfg Config) Provider {
+		return &GoogleProvider{cfg: cfg, client: clientFor(cfg.UseProxy, cfg.Proxy)}
+	}},
+	{meta("github", "GitHub", "social", "Client ID"), func(cfg Config) Provider {
+		return &GitHubProvider{cfg: cfg, client: clientFor(cfg.UseProxy, cfg.Proxy)}
+	}},
+	{meta("microsoft", "Microsoft", "social", "Application (client) ID"), func(cfg Config) Provider {
+		return &MicrosoftProvider{cfg: cfg, client: clientFor(cfg.UseProxy, cfg.Proxy)}
+	}},
+	{meta("apple", "Apple", "social", "Services ID"), func(cfg Config) Provider {
+		return &AppleProvider{cfg: cfg, client: clientFor(cfg.UseProxy, cfg.Proxy)}
+	}},
+	{meta("discord", "Discord", "social", "Client ID"), func(cfg Config) Provider {
+		return &DiscordProvider{cfg: cfg, client: clientFor(cfg.UseProxy, cfg.Proxy)}
+	}},
+	{meta("facebook", "Facebook", "social", "App ID"), func(cfg Config) Provider {
+		return &FacebookProvider{cfg: cfg, client: clientFor(cfg.UseProxy, cfg.Proxy)}
+	}},
+	{meta("linkedin", "LinkedIn", "social", "Client ID"), func(cfg Config) Provider {
+		return &LinkedInProvider{cfg: cfg, client: clientFor(cfg.UseProxy, cfg.Proxy)}
+	}},
+	{meta("oauth2", "通用 OAuth2/OIDC", "social", "Client ID"), func(cfg Config) Provider {
+		return &OAuth2Provider{cfg: cfg, client: clientFor(cfg.UseProxy, cfg.Proxy)}
+	}},
+}
+
+func meta(name, displayName, category, idLabel string) Meta {
+	return Meta{Name: name, DisplayName: displayName, Category: category, IDLabel: idLabel}
+}
+
+// All 返回所有支持的渠道元数据
 func All() []Meta {
-	return []Meta{
-		{Name: "wechat", DisplayName: "微信", Category: "social"},
-		{Name: "wechat_miniprogram", DisplayName: "微信小程序", Category: "social"},
-		{Name: "qq", DisplayName: "QQ", Category: "social"},
-		{Name: "weibo", DisplayName: "微博", Category: "social"},
-		{Name: "gitee", DisplayName: "Gitee", Category: "social"},
-		{Name: "douyin", DisplayName: "抖音", Category: "social"},
-		{Name: "baidu", DisplayName: "百度", Category: "social"},
-		{Name: "alipay", DisplayName: "支付宝", Category: "social"},
-		{Name: "dingtalk", DisplayName: "钉钉", Category: "enterprise"},
-		{Name: "wecom", DisplayName: "企业微信", Category: "enterprise"},
-		{Name: "lark", DisplayName: "飞书", Category: "enterprise"},
-		{Name: "infoflow", DisplayName: "如流", Category: "enterprise"},
-		{Name: "google", DisplayName: "Google", Category: "social"},
-		{Name: "github", DisplayName: "GitHub", Category: "social"},
-		{Name: "microsoft", DisplayName: "Microsoft", Category: "social"},
-		{Name: "apple", DisplayName: "Apple", Category: "social"},
-		{Name: "discord", DisplayName: "Discord", Category: "social"},
-		{Name: "facebook", DisplayName: "Facebook", Category: "social"},
-		{Name: "linkedin", DisplayName: "LinkedIn", Category: "social"},
-		{Name: "oauth2", DisplayName: "通用 OAuth2/OIDC", Category: "social"},
+	list := make([]Meta, 0, len(channels))
+	for _, c := range channels {
+		list = append(list, c.Meta)
 	}
+	return list
 }
 
 // FindMeta 查找渠道元数据
 func FindMeta(name string) (*Meta, bool) {
-	for _, m := range All() {
-		if m.Name == name {
-			return &m, true
+	for i := range channels {
+		if channels[i].Name == name {
+			return &channels[i].Meta, true
 		}
 	}
 	return nil, false
@@ -89,48 +151,10 @@ func FindMeta(name string) (*Meta, bool) {
 
 // New 根据渠道名创建适配器实例
 func New(name string, cfg Config) (Provider, error) {
-	switch name {
-	case "wechat":
-		return &WeChatProvider{cfg: cfg}, nil
-	case "wechat_miniprogram":
-		return &WeChatMiniProgramProvider{cfg: cfg}, nil
-	case "qq":
-		return &QQProvider{cfg: cfg}, nil
-	case "weibo":
-		return &WeiboProvider{cfg: cfg}, nil
-	case "gitee":
-		return &GiteeProvider{cfg: cfg}, nil
-	case "douyin":
-		return &DouyinProvider{cfg: cfg}, nil
-	case "baidu":
-		return &BaiduProvider{cfg: cfg}, nil
-	case "alipay":
-		return &AlipayProvider{cfg: cfg}, nil
-	case "dingtalk":
-		return &DingTalkProvider{cfg: cfg}, nil
-	case "wecom":
-		return &WeComProvider{cfg: cfg}, nil
-	case "lark":
-		return &LarkProvider{cfg: cfg}, nil
-	case "infoflow":
-		return &InfoflowProvider{cfg: cfg}, nil
-	case "google":
-		return &GoogleProvider{cfg: cfg, client: clientFor(cfg.UseProxy, cfg.Proxy)}, nil
-	case "github":
-		return &GitHubProvider{cfg: cfg, client: clientFor(cfg.UseProxy, cfg.Proxy)}, nil
-	case "microsoft":
-		return &MicrosoftProvider{cfg: cfg, client: clientFor(cfg.UseProxy, cfg.Proxy)}, nil
-	case "apple":
-		return &AppleProvider{cfg: cfg, client: clientFor(cfg.UseProxy, cfg.Proxy)}, nil
-	case "discord":
-		return &DiscordProvider{cfg: cfg, client: clientFor(cfg.UseProxy, cfg.Proxy)}, nil
-	case "facebook":
-		return &FacebookProvider{cfg: cfg, client: clientFor(cfg.UseProxy, cfg.Proxy)}, nil
-	case "linkedin":
-		return &LinkedInProvider{cfg: cfg, client: clientFor(cfg.UseProxy, cfg.Proxy)}, nil
-	case "oauth2":
-		return &OAuth2Provider{cfg: cfg, client: clientFor(cfg.UseProxy, cfg.Proxy)}, nil
-	default:
-		return nil, fmt.Errorf("不支持的登录渠道: %s", name)
+	for i := range channels {
+		if channels[i].Name == name {
+			return channels[i].new(cfg), nil
+		}
 	}
+	return nil, fmt.Errorf("不支持的登录渠道: %s", name)
 }

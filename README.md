@@ -15,7 +15,7 @@
 
 ## 技术栈
 
-**后端**：Go 1.26 + Gin、GORM + SQLite（单文件零依赖部署）、go-webauthn、JWT（控制台 HS256 / OIDC id_token RS256）
+**后端**：Go 1.27.5 + Gin、GORM + SQLite（单文件零依赖部署）、go-webauthn、JWT（控制台 HS256 / OIDC id_token RS256）
 
 **前端**：React 18 + TypeScript + Vite、Shadcn UI + Tailwind CSS、Zustand、React Router
 
@@ -62,7 +62,7 @@ docker build \
 
 ### 手动部署
 
-环境要求：Go 1.26+、Node.js 18+、npm。
+环境要求：Go 1.27.5+、Node.js 22+、npm。
 
 ```bash
 cp .env.example .env   # 按需修改配置
@@ -81,7 +81,13 @@ make                   # 一键构建前端 + 后端（等价于 bash build.sh�
 
 ### 默认账号
 
-首次运行自动创建管理员：`admin` / `123456`，**请登录后立即修改密码**。
+首次运行自动创建管理员账号 `admin`，**密码随机生成并只在首次启动的日志里打印一次**：
+
+```text
+已创建默认管理员账号: admin / <随机密码>（密码仅本次启动打印，请登录后立即修改）
+```
+
+请从启动日志中取出密码登录，并立即修改。早期版本使用公开的 `admin` / `123456`，公网部署会被直接接管。
 
 ## API 概览
 
@@ -165,6 +171,15 @@ OauthGo/
 ├── docs/          # 内嵌接口文档（openapi.yaml / Swagger UI）
 └── web/           # React 前端（Vite，构建产物 dist/ 由后端托管）
 ```
+
+## 升级注意
+
+从旧版本升级时请留意以下行为变化：
+
+1. **默认管理员密码随机**：首次启动生成的 `admin` 密码只在日志里打印一次（见上文「默认账号」）。已有实例不受影响。
+2. **回调域名白名单不再默认放行**：彩虹协议 / REST 登录要求应用至少配置一个回调域名，空白名单的回跳请求会被拒绝（避免开放重定向与授权码外泄）。升级后请检查存量应用是否已配置白名单。
+3. **渠道 `client_secret` 不再明文回传**：`GET /api/providers` 返回 `********` 占位符与 `client_secret_set` 标记。对接方如需读取真实密钥，请到数据库或直接在界面重新填写。
+4. **新增限流**：登录、注册、验证码发送、找回密码与验证码校验均有限流；被限流时返回 HTTP 429。限流状态保存在进程内存中，重启即清零。
 
 ## License
 

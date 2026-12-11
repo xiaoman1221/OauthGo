@@ -51,21 +51,35 @@ func ListProviders(c *gin.Context) {
 	result := make([]gin.H, 0, len(list))
 	for _, p := range list {
 		result = append(result, gin.H{
-			"id":            p.ID,
-			"name":          p.Name,
-			"display_name":  p.DisplayName,
-			"category":      p.Category,
-			"client_id":     p.ClientID,
-			"client_secret": p.ClientSecret,
-			"config":        p.Config,
-			"enabled":       p.Enabled,
-			"main_site":     p.MainSite,
-			"sort":          p.Sort,
+			"id":           p.ID,
+			"name":         p.Name,
+			"display_name": p.DisplayName,
+			"category":     p.Category,
+			"client_id":    p.ClientID,
+			// 密钥不原文回传（与系统设置的敏感项遮罩保持一致）：
+			// 前端只据此显示「已配置/未配置」，留空提交即表示不修改。
+			"client_secret":     maskSecret(p.ClientSecret),
+			"client_secret_set": p.ClientSecret != "",
+			"config":            p.Config,
+			"enabled":           p.Enabled,
+			"main_site":         p.MainSite,
+			"sort":              p.Sort,
 			// 回调地址统一由 HOST 拼接，不支持自定义
 			"callback_url": callbackURL(p.Name),
 		})
 	}
 	utils.Success(c, gin.H{"list": result})
+}
+
+// maskedSecret 敏感字段在接口中的占位值（与系统设置一致）
+const maskedSecret = "********"
+
+// maskSecret 已配置的密钥只回占位符，未配置返回空串
+func maskSecret(secret string) string {
+	if secret == "" {
+		return ""
+	}
+	return maskedSecret
 }
 
 // ProviderRequest 更新渠道配置请求
@@ -97,7 +111,8 @@ func UpdateProvider(c *gin.Context) {
 	if req.ClientID != "" {
 		updates["client_id"] = req.ClientID
 	}
-	if req.ClientSecret != "" {
+	// 前端回传的占位符或空值都表示「不修改」
+	if req.ClientSecret != "" && req.ClientSecret != maskedSecret {
 		updates["client_secret"] = req.ClientSecret
 	}
 	if req.Config != "" {
@@ -163,7 +178,7 @@ func OAuthLogin(c *gin.Context) {
 		return
 	}
 
-	state := providers.GenerateState()
+	state := services.NewLoginState()
 	authURL := prov.GetAuthURL(state)
 	if authURL == "" {
 		utils.FailBadRequest(c, "该渠道不支持网页跳转登录，请调用登录接口")
@@ -179,33 +194,34 @@ func OAuthCallback(c *gin.Context) {
 	code := c.Request.FormValue("code")
 	state := c.Request.FormValue("state")
 
-	// 优先处理目标站点登录会话（彩虹 / REST 协议）
-	if session, ok := services.ResolveAppSession(state); ok {
+	// state 一次性消费后按 Kind 分派（目标站点登录 / 账号绑定 / OAuth2 授权 / 主站登录）
+	data, ok := services.TakeState(state)
+	if !ok {
+		utils.FailBadRequest(c, "state 校验失败，请重新发起登录")
+		return
+	}
+	switch data.Kind {
+	case services.StateKindApp:
 		// 回调渠道必须与会话发起的渠道一致，防止把授权码提交到错误渠道端点
-		if session.Provider != name {
+		if data.App.Provider != name {
 			utils.FailBadRequest(c, "回调渠道与发起登录渠道不一致")
 			return
 		}
-		handleAppCallback(c, session, code)
+		handleAppCallback(c, data.App, code)
 		return
-	}
-
-	// 处理「用户中心」绑定会话
-	if session, ok := services.ResolveBindSession(state); ok {
-		if session.Provider != name {
+	case services.StateKindBind:
+		if data.Bind.Provider != name {
 			utils.FailBadRequest(c, "回调渠道与发起绑定渠道不一致")
 			return
 		}
-		handleBindCallback(c, name, session, code)
+		handleBindCallback(c, name, data.Bind, code)
 		return
-	}
-
-	// 处理标准 OAuth2 / OIDC 授权会话（/api/oauth2/authorize 发起）
-	if ctx, ok := services.ResolveOAuthCtx(state); ok {
-		handleOAuthCallback(c, ctx, name, code)
+	case services.StateKindOAuth:
+		handleOAuthCallback(c, data.OAuth, name, code)
 		return
-	}
-	if !providers.VerifyState(state) {
+	case services.StateKindLogin:
+		// 主站登录：继续走下方「换取用户信息 + 一次性登录码」流程
+	default:
 		utils.FailBadRequest(c, "state 校验失败，请重新发起登录")
 		return
 	}
@@ -271,10 +287,12 @@ func handleAppCallback(c *gin.Context, session services.AppSession, providerCode
 
 	displayName := app.Name
 	_ = services.RecordLogin(app.ID, displayName, models.LoginRecord{
-		OpenID:    info.OpenID,
-		Nickname:  info.Nickname,
-		Avatar:    info.Avatar,
-		Platform:  session.Type,
+		OpenID:   info.OpenID,
+		Nickname: info.Nickname,
+		Avatar:   info.Avatar,
+		// platform 统一记录 provider 名（session.Type 只是接入方使用的彩虹类型名，
+		// 两种值混在同一列会让 act=query 的过滤语义变得含糊）
+		Platform:  session.Provider,
 		IP:        c.ClientIP(),
 		UserAgent: c.Request.UserAgent(),
 		Status:    1,
@@ -506,7 +524,7 @@ func TestProvider(c *gin.Context) {
 		clientID = p.ClientID
 	}
 	clientSecret := req.ClientSecret
-	if clientSecret == "" {
+	if clientSecret == "" || clientSecret == maskedSecret {
 		clientSecret = p.ClientSecret
 	}
 	configJSON := req.Config
@@ -515,7 +533,7 @@ func TestProvider(c *gin.Context) {
 	}
 
 	if clientID == "" {
-		utils.FailBadRequest(c, fmt.Sprintf("请先填写「%s」的 %s", meta.DisplayName, providerIDLabel(name)))
+		utils.FailBadRequest(c, fmt.Sprintf("请先填写「%s」的 %s", meta.DisplayName, meta.IDLabel))
 		return
 	}
 
@@ -576,52 +594,12 @@ func TestProvider(c *gin.Context) {
 			}
 		}
 	}
-	authURL := prov.GetAuthURL(providers.GenerateState())
+	authURL := prov.GetAuthURL(services.NewLoginState())
 	if authURL == "" {
 		utils.Success(c, gin.H{"message": "配置有效（该渠道无需网页跳转，前端直接传 code 登录）"})
 		return
 	}
 	utils.Success(c, gin.H{"message": "配置有效，授权地址可正常生成", "auth_url": authURL})
-}
-
-// providerIDLabel 返回渠道主凭据的名称
-func providerIDLabel(name string) string {
-	switch name {
-	case "wechat", "wechat_miniprogram":
-		return "AppID"
-	case "qq":
-		return "APP ID"
-	case "weibo":
-		return "App Key"
-	case "douyin":
-		return "Client Key"
-	case "baidu":
-		return "API Key"
-	case "wecom":
-		return "CorpID"
-	case "lark":
-		return "App ID"
-	case "infoflow":
-		return "AppID"
-	case "google":
-		return "Client ID"
-	case "github":
-		return "Client ID"
-	case "microsoft":
-		return "Application (client) ID"
-	case "apple":
-		return "Services ID"
-	case "discord":
-		return "Client ID"
-	case "facebook":
-		return "App ID"
-	case "linkedin":
-		return "Client ID"
-	case "oauth2":
-		return "Client ID"
-	default:
-		return "ClientID"
-	}
 }
 
 // buildRedirectURL 拼接跳转地址，query 参数排序保证顺序稳定。

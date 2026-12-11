@@ -15,7 +15,7 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { ThemeToggle } from '@/components/theme-toggle'
-import { providersApi } from '@/lib/api'
+import { authApi, providersApi } from '@/lib/api'
 import { isWebAuthnSupported, passkeyLogin } from '@/lib/passkey'
 import { useUserStore } from '@/store/user'
 
@@ -23,6 +23,27 @@ interface PublicProvider {
   name: string
   display_name: string
   category: string
+}
+
+interface LoginBackground {
+  style: React.CSSProperties
+  /** 背景偏暗时需要把前景文字切成白色 */
+  onDark: boolean
+  /** 图片类背景对比度不可控，需要额外压一层暗色蒙层 */
+  scrim: boolean
+}
+
+/** 判断十六进制背景色是否为深色（用于自适应前景文字） */
+function isDarkColor(hex: string): boolean {
+  const raw = hex.replace('#', '').trim()
+  const full = raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) {
+    return true
+  }
+  const r = parseInt(full.slice(0, 2), 16)
+  const g = parseInt(full.slice(2, 4), 16)
+  const b = parseInt(full.slice(4, 6), 16)
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.55
 }
 
 export default function Login() {
@@ -36,6 +57,8 @@ export default function Login() {
   const [providers, setProviders] = useState<PublicProvider[]>([])
   const [loading, setLoading] = useState(false)
   const [passkeyLoading, setPasskeyLoading] = useState(false)
+  const [bg, setBg] = useState<LoginBackground>({ style: {}, onDark: false, scrim: false })
+  const hasBackground = bg.style.backgroundImage !== undefined || bg.style.backgroundColor !== undefined
 
   // 已登录用户直接进入控制台
   useEffect(() => {
@@ -48,6 +71,45 @@ export default function Login() {
     providersApi
       .public()
       .then((list) => setProviders(list || []))
+      .catch(() => {})
+  }, [])
+
+  // 登录页背景来自系统设置（login_bg_mode / login_bg_color / login_bg_image_url）。
+  // 此前这三个设置项、/api/auth/config 的字段与 /api/site/bing-daily 接口都已就绪，
+  // 但登录页从未读取，等于配置了也没有效果。
+  useEffect(() => {
+    authApi
+      .config()
+      .then((cfg) => {
+        const mode = String(cfg.login_bg_mode || 'color')
+        const rawColor = String(cfg.login_bg_color || '').trim()
+        // 颜色为空或非法时回退默认深色，避免出现「白字白底」
+        const color = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(rawColor) ? rawColor : '#1f4037'
+        const image = String(cfg.login_bg_image_url || '').trim()
+        if (mode === 'image' && image) {
+          setBg({
+            style: {
+              backgroundImage: 'url("' + image + '")',
+              backgroundSize: 'cover',
+              backgroundPosition: 'center'
+            },
+            onDark: true,
+            scrim: true
+          })
+        } else if (mode === 'bing') {
+          setBg({
+            style: {
+              backgroundImage: 'url("/api/site/bing-daily")',
+              backgroundSize: 'cover',
+              backgroundPosition: 'center'
+            },
+            onDark: true,
+            scrim: true
+          })
+        } else {
+          setBg({ style: { backgroundColor: color }, onDark: isDarkColor(color), scrim: false })
+        }
+      })
       .catch(() => {})
   }, [])
 
@@ -100,27 +162,57 @@ export default function Login() {
   }
 
   return (
-    <div className="relative flex min-h-screen flex-col bg-background">
-      <header className="flex items-center justify-between px-6 py-6 md:px-10">
+    <div
+      className={'relative flex min-h-screen flex-col' + (hasBackground ? '' : ' bg-background')}
+      style={bg.style}
+    >
+      {/* 图片类背景对比度不可控，压一层暗色蒙层；内容区均声明 relative 以盖在蒙层之上 */}
+      {bg.scrim && <div className="absolute inset-0 bg-black/35" aria-hidden />}
+
+      <header className="relative flex items-center justify-between px-6 py-6 md:px-10">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-7 w-7 items-center justify-center rounded bg-foreground text-xs font-semibold text-background">
+          <span
+            className={
+              'flex h-7 w-7 items-center justify-center rounded text-xs font-semibold ' +
+              (bg.onDark ? 'bg-white text-black' : 'bg-foreground text-background')
+            }
+          >
             O
           </span>
-          <span className="text-base font-medium tracking-tight">OauthGo</span>
+          <span className={'text-base font-medium tracking-tight ' + (bg.onDark ? 'text-white' : 'text-foreground')}>
+            OauthGo
+          </span>
         </div>
-        <ThemeToggle />
+        <ThemeToggle className={bg.onDark ? 'text-white hover:bg-white/15' : undefined} />
       </header>
 
-      <main className="flex flex-1 flex-col items-center justify-center px-6 pb-28 text-center">
+      <main className="relative flex flex-1 flex-col items-center justify-center px-6 pb-28 text-center">
         <div className="max-w-2xl animate-fade-in">
-          <h1 className="text-5xl font-light leading-[1.05] tracking-tighter text-foreground sm:text-6xl">
+          <h1
+            className={
+              'text-5xl font-light leading-[1.05] tracking-tighter sm:text-6xl ' +
+              (bg.onDark ? 'text-white' : 'text-foreground')
+            }
+          >
             统一授权，<br className="sm:hidden" />一行接入。
           </h1>
-          <p className="mx-auto mt-6 max-w-md text-[15px] leading-relaxed text-muted-foreground">
+          <p
+            className={
+              'mx-auto mt-6 max-w-md text-[15px] leading-relaxed ' +
+              (bg.onDark ? 'text-white/80' : 'text-muted-foreground')
+            }
+          >
             聚合微信、QQ、GitHub、Google 等二十余个第三方登录渠道，为你的目标站点提供彩虹协议与 REST 两种接入方式。
           </p>
           <div className="mt-10">
-            <Button type="button" size="lg" className="h-11 px-8" onClick={openLogin}>
+            <Button
+              type="button"
+              size="lg"
+              className={
+                'h-11 px-8' + (bg.onDark ? ' bg-white text-black hover:bg-white/90' : '')
+              }
+              onClick={openLogin}
+            >
               进入控制台
               <ArrowRight className="h-4 w-4" />
             </Button>
@@ -128,8 +220,12 @@ export default function Login() {
         </div>
       </main>
 
-      <footer className="pb-6 text-center text-xs text-muted-foreground">
-        <Link to="/docs" target="_blank" className="transition-colors duration-150 hover:text-foreground">
+      <footer className={'relative pb-6 text-center text-xs ' + (bg.onDark ? 'text-white/70' : 'text-muted-foreground')}>
+        <Link
+          to="/docs"
+          target="_blank"
+          className={'transition-colors duration-150 ' + (bg.onDark ? 'hover:text-white' : 'hover:text-foreground')}
+        >
           接口文档
         </Link>
       </footer>
