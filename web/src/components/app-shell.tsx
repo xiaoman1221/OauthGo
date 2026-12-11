@@ -8,6 +8,7 @@ import {
   LogOut,
   Menu,
   Settings,
+  ShieldAlert,
   User as UserIcon,
   Users
 } from 'lucide-react'
@@ -39,6 +40,7 @@ const TITLES: Record<string, string> = {
   '/logins': '登录记录',
   '/providers': '登录渠道',
   '/settings': '系统设置',
+  '/security': '安全中心',
   '/users': '用户管理',
   '/user-center': '用户中心',
   '/docs/providers': '第三方渠道接入',
@@ -94,6 +96,7 @@ export function AppShell() {
         { to: '/apps', label: '应用管理', icon: Link2 },
         { to: '/logins', label: '登录记录', icon: ListOrdered },
         ...(isAdmin ? [{ to: '/providers', label: '登录渠道', icon: Link2 }] : []),
+        ...(isAdmin ? [{ to: '/security', label: '安全中心', icon: ShieldAlert }] : []),
         ...(isAdmin ? [{ to: '/settings', label: '系统设置', icon: Settings }] : []),
         ...(isAdmin ? [{ to: '/users', label: '用户管理', icon: Users }] : []),
         { to: '/user-center', label: '用户中心', icon: UserIcon },
@@ -125,6 +128,7 @@ export function AppShell() {
           <NavItem to="/apps" icon={Link2} label="应用管理" />
           <NavItem to="/logins" icon={ListOrdered} label="登录记录" />
           {isAdmin && <NavItem to="/providers" icon={Link2} label="登录渠道" />}
+          {isAdmin && <NavItem to="/security" icon={ShieldAlert} label="安全中心" />}
           {isAdmin && <NavItem to="/settings" icon={Settings} label="系统设置" />}
           {isAdmin && <NavItem to="/users" icon={Users} label="用户管理" />}
           <div className="my-3 border-t border-border" />

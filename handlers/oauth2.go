@@ -294,12 +294,14 @@ func htmlEscape(s string) string {
 
 // oauth2ErrorHTML 在 redirect_uri 不可信时输出错误页
 func oauth2ErrorHTML(c *gin.Context, status int, code, desc string) {
+	c.Set("audit_message", desc)
 	c.Header("Content-Type", "text/html; charset=utf-8")
 	c.String(status, "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>授权失败</title></head><body style=\"font-family:system-ui;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f4f4f5;color:#18181b\"><div style=\"background:#fff;border:1px solid #e4e4e7;border-radius:12px;padding:32px;max-width:420px\"><h1 style=\"font-size:18px;margin:0 0 8px\">授权失败 ("+htmlEscape(code)+")</h1><p style=\"color:#71717a;font-size:14px;margin:0\">"+htmlEscape(desc)+"</p></div></body></html>")
 }
 
 // oauth2ErrorRedirect 在 redirect_uri 可信时按 RFC 6749 以 query 参数回传错误
 func oauth2ErrorRedirect(c *gin.Context, redirectURI, state, code, desc string) {
+	c.Set("audit_message", desc)
 	params := map[string]string{"error": code}
 	if desc != "" {
 		params["error_description"] = desc
@@ -334,6 +336,10 @@ func handleOAuthCallback(c *gin.Context, ctx services.OAuthCtx, providerName, pr
 	user, err := bindProviderUser(providerName, info)
 	if err != nil {
 		redirectErr("登录失败：" + err.Error())
+		return
+	}
+	if services.IsUserBanned(user.ID) {
+		redirectErr("账号已被封禁")
 		return
 	}
 	// 记录登录日志（记录到应用名下，供应用归属者在「登录管理」查看）
@@ -631,6 +637,7 @@ func oauth2TokenOK(c *gin.Context, data gin.H) {
 }
 
 func oauth2TokenError(c *gin.Context, status int, code, desc string) {
+	c.Set("audit_message", desc)
 	c.Header("Cache-Control", "no-store")
 	c.Header("Pragma", "no-cache")
 	c.JSON(status, gin.H{"error": code, "error_description": desc})
@@ -973,6 +980,11 @@ func OAuth2PlatformLogin(c *gin.Context) {
 			oauth2ErrorHTML(c, http.StatusBadRequest, "access_denied", "用户不存在")
 			return
 		}
+		// 与 /api/auth/* 保持一致：改密 / 改角色后旧令牌不再可用于授权
+		if claims.TokenVersion != user.TokenVersion {
+			oauth2ErrorHTML(c, http.StatusBadRequest, "access_denied", "登录令牌已失效，请重新登录")
+			return
+		}
 	} else if username != "" && password != "" {
 		// 授权页的平台账号登录同样是密码入口，必须与 /api/auth/login 同等级限流
 		accountKey := "login:account:" + username
@@ -997,6 +1009,12 @@ func OAuth2PlatformLogin(c *gin.Context) {
 	app, err := services.GetAppByID(ctx.ClientID)
 	if err != nil || (app.Mode != services.ModeOAuth2 && app.Mode != services.ModeCompat) {
 		oauth2ErrorHTML(c, http.StatusBadRequest, "unauthorized_client", "应用不存在或未开启 OAuth2/OIDC 协议")
+		return
+	}
+
+	// 封禁账号不允许通过授权页登录
+	if services.IsUserBanned(user.ID) {
+		oauth2ErrorHTML(c, http.StatusForbidden, "access_denied", "账号已被封禁")
 		return
 	}
 

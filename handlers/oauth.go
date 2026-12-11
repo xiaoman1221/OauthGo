@@ -145,9 +145,11 @@ func UpdateProvider(c *gin.Context) {
 // POST: 无跳转渠道（如微信小程序），body 传入 {code: "js_code"} 直接登录
 func OAuthLogin(c *gin.Context) {
 	name := c.Param("provider")
-	prov, ok := loadProvider(name)
+	// 主站登录只允许「已启用 且 应用于主站」的渠道：
+	// 否则管理员在主站关掉的渠道仍可通过直连 URL 登入控制台。
+	prov, ok := loadProviderForMainSite(name)
 	if !ok {
-		utils.FailNotFound(c, "登录渠道不存在或未启用")
+		utils.Fail(c, http.StatusForbidden, "登录渠道不存在、未启用或未开放主站登录")
 		return
 	}
 
@@ -169,7 +171,7 @@ func OAuthLogin(c *gin.Context) {
 			utils.FailInternal(c, "登录失败："+err.Error())
 			return
 		}
-		token, err := utils.GenerateToken(user.ID, user.Role)
+		token, err := utils.GenerateToken(user.ID, user.Role, user.TokenVersion)
 		if err != nil {
 			utils.FailInternal(c, "生成令牌失败")
 			return
@@ -220,7 +222,11 @@ func OAuthCallback(c *gin.Context) {
 		handleOAuthCallback(c, data.OAuth, name, code)
 		return
 	case services.StateKindLogin:
-		// 主站登录：继续走下方「换取用户信息 + 一次性登录码」流程
+		// 主站登录：从发起到回跳之间管理员可能已关闭该渠道的主站开关，这里再校验一次
+		if _, ok := loadProviderForMainSite(name); !ok {
+			utils.Fail(c, http.StatusForbidden, "该登录渠道未开放主站登录")
+			return
+		}
 	default:
 		utils.FailBadRequest(c, "state 校验失败，请重新发起登录")
 		return
@@ -339,6 +345,9 @@ func finishLogin(c *gin.Context, providerName string, info *providers.UserInfo) 
 	if err != nil {
 		return nil, err
 	}
+	if services.IsUserBanned(user.ID) {
+		return nil, errors.New("账号已被封禁")
+	}
 
 	// 用户中心直登不经过 App，App 名留空（展示为 NULL）
 	_ = services.RecordLogin(0, "", models.LoginRecord{
@@ -444,6 +453,16 @@ func bindProviderUser(providerName string, info *providers.UserInfo) (*models.Us
 // callbackURL 返回渠道回调地址（统一由 HOST 拼接，不支持自定义）
 func callbackURL(name string) string {
 	return baseHost() + "/api/oauth/" + name + "/callback"
+}
+
+// loadProviderForMainSite 主站（控制台）登录专用：除启用外还要求 main_site = true。
+// 目标站点登录、账号绑定走的是 loadProvider，不受该开关影响。
+func loadProviderForMainSite(name string) (providers.Provider, bool) {
+	var p models.Provider
+	if err := database.DB.Select("main_site").Where("name = ?", name).First(&p).Error; err != nil || !p.MainSite {
+		return nil, false
+	}
+	return loadProvider(name)
 }
 
 // loadProvider 从数据库加载渠道配置并构建适配器

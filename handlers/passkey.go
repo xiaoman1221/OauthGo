@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"net/http"
 	"strconv"
 	"strings"
 
@@ -147,7 +148,12 @@ func PasskeyLoginFinish(c *gin.Context) {
 	_ = services.SavePasskeyCredential(sess.UserID, "", cred)
 	services.UpdatePasskeyLastUsed(cred.ID)
 
-	token, err := utils.GenerateToken(sess.UserID, passkeyUser.User.Role)
+	if services.IsUserBanned(sess.UserID) {
+		utils.Fail(c, http.StatusForbidden, "账号已被封禁")
+		return
+	}
+
+	token, err := utils.GenerateToken(sess.UserID, passkeyUser.User.Role, passkeyUser.User.TokenVersion)
 	if err != nil {
 		utils.FailInternal(c, "生成令牌失败")
 		return

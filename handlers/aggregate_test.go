@@ -328,7 +328,7 @@ func testUser(t *testing.T) (models.User, string) {
 	if err := database.DB.Create(&user).Error; err != nil {
 		t.Fatalf("创建测试用户失败: %v", err)
 	}
-	token, err := utils.GenerateToken(user.ID, user.Role)
+	token, err := utils.GenerateToken(user.ID, user.Role, user.TokenVersion)
 	if err != nil {
 		t.Fatalf("生成 token 失败: %v", err)
 	}
@@ -412,6 +412,18 @@ func TestUserCenter(t *testing.T) {
 		if !utils.CheckPassword(reloaded.Password, testNewPassword) {
 			t.Fatalf("新密码未生效")
 		}
+
+		// 改密后旧令牌必须立即失效（token_version 自增）
+		if code, _ := doAuthedJSON(t, http.MethodGet, "/api/auth/me", "", token); code != http.StatusUnauthorized {
+			t.Fatalf("改密后旧令牌应 401: %d", code)
+		}
+		// 模拟重新登录，换取携带新 token_version 的令牌供后续子测试使用
+		user = reloaded
+		fresh, err := utils.GenerateToken(user.ID, user.Role, user.TokenVersion)
+		if err != nil {
+			t.Fatalf("重新签发令牌失败: %v", err)
+		}
+		token = fresh
 	})
 
 	t.Run("bindings flow", func(t *testing.T) {
@@ -488,7 +500,7 @@ func TestUserCenter(t *testing.T) {
 			t.Fatalf("创建第三方用户失败: %v", err)
 		}
 		services.BindProviderAccount(oauthUser.ID, "wechat", &providers.UserInfo{OpenID: "w-" + utils.RandomString(6)})
-		oauthToken, _ := utils.GenerateToken(oauthUser.ID, oauthUser.Role)
+		oauthToken, _ := utils.GenerateToken(oauthUser.ID, oauthUser.Role, oauthUser.TokenVersion)
 		_, m3 := doAuthedJSON(t, http.MethodDelete, "/api/auth/bind/wechat", "", oauthToken)
 		if !strings.Contains(m3["message"].(string), "未设置密码") {
 			t.Fatalf("最后一个绑定应禁止解绑: %v", m3)
@@ -498,6 +510,10 @@ func TestUserCenter(t *testing.T) {
 		if int(m4["code"].(float64)) != 0 {
 			t.Fatalf("未设密用户设置密码失败: %v", m4)
 		}
+		// 设置密码同样会自增 token_version，旧令牌立即失效 → 重新签发
+		var reloadedOAuth models.User
+		database.DB.First(&reloadedOAuth, oauthUser.ID)
+		oauthToken, _ = utils.GenerateToken(reloadedOAuth.ID, reloadedOAuth.Role, reloadedOAuth.TokenVersion)
 		_, m5 := doAuthedJSON(t, http.MethodDelete, "/api/auth/bind/wechat", "", oauthToken)
 		if int(m5["code"].(float64)) != 0 {
 			t.Fatalf("设置密码后解绑失败: %v", m5)
@@ -617,7 +633,7 @@ func TestSettingsTestSenders(t *testing.T) {
 	if err := database.DB.Create(&admin).Error; err != nil {
 		t.Fatalf("创建管理员失败: %v", err)
 	}
-	token, err := utils.GenerateToken(admin.ID, admin.Role)
+	token, err := utils.GenerateToken(admin.ID, admin.Role, admin.TokenVersion)
 	if err != nil {
 		t.Fatalf("生成 token 失败: %v", err)
 	}
@@ -663,7 +679,7 @@ func TestProviderManagement(t *testing.T) {
 	if err := database.DB.Create(&admin).Error; err != nil {
 		t.Fatalf("创建管理员失败: %v", err)
 	}
-	token, err := utils.GenerateToken(admin.ID, admin.Role)
+	token, err := utils.GenerateToken(admin.ID, admin.Role, admin.TokenVersion)
 	if err != nil {
 		t.Fatalf("生成 token 失败: %v", err)
 	}

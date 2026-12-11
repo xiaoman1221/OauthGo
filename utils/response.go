@@ -12,6 +12,8 @@ func SuccessMsg(c *gin.Context, message string) {
 }
 
 func Fail(c *gin.Context, status int, message string) {
+	// 交给审计中间件作为失败原因落库（不记录响应体，避免写入敏感数据）
+	c.Set("audit_message", message)
 	c.JSON(status, gin.H{"code": status, "message": message})
 }
 

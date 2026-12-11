@@ -12,14 +12,18 @@ import (
 type Claims struct {
 	UserID uint   `json:"user_id"`
 	Role   string `json:"role"`
+	// TokenVersion 与 users.token_version 对应；不一致即视为已失效
+	TokenVersion int `json:"tv"`
 	jwt.RegisteredClaims
 }
 
-// GenerateToken 生成 JWT，有效期 24 小时
-func GenerateToken(userID uint, role string) (string, error) {
+// GenerateToken 生成 JWT，有效期 24 小时。
+// tokenVersion 来自用户当前记录，用于改密 / 改角色后立即使旧令牌失效。
+func GenerateToken(userID uint, role string, tokenVersion int) (string, error) {
 	claims := Claims{
-		UserID: userID,
-		Role:   role,
+		UserID:       userID,
+		Role:         role,
+		TokenVersion: tokenVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    "OauthGo",
 			IssuedAt:  jwt.NewNumericDate(time.Now()),

@@ -53,6 +53,8 @@ func migrate() {
 		&models.PasskeyCredential{},
 		&models.PlatformLoginCode{},
 		&models.UserSession{},
+		&models.AuditLog{},
+		&models.Ban{},
 	); err != nil {
 		log.Fatalf("数据库迁移失败: %v", err)
 	}

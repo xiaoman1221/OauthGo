@@ -127,6 +127,47 @@ export interface Binding {
   avatar?: string
 }
 
+export interface AuditLog {
+  id: number
+  user_id: number
+  username: string
+  action: string
+  result: 'success' | 'failed' | 'denied' | 'rate_limited' | string
+  security: boolean
+  level: string
+  method: string
+  path: string
+  resource: string
+  resource_id: string
+  ip: string
+  user_agent: string
+  params: string
+  status: number
+  message: string
+  created_at: string
+}
+
+export interface Ban {
+  id: number
+  kind: 'ip' | 'user' | string
+  target: string
+  reason: string
+  created_by: number
+  expires_at: string | null
+  created_at: string
+}
+
+export interface WatchedUser {
+  id: number
+  username: string
+  nickname: string
+  role: string
+  watched: boolean
+  watch_reason: string
+  last_denied_at: string | null
+  updated_at: string
+}
+
 export interface UserSessionInfo {
   id: string
   ip: string
@@ -177,6 +218,8 @@ export const authApi = {
   updateProfile: (data: Record<string, unknown>) => put<User>('/auth/me', data),
   changePassword: (data: { old_password?: string; new_password: string }) =>
     put<unknown>('/auth/password', data),
+  // 一键吊销本账号全部登录凭证（在线会话 + 已签发 JWT）
+  revokeAll: () => post<unknown>('/auth/revoke-all'),
   bindings: () => get<Binding[]>('/auth/bindings'),
   passkeys: () => get<{ list: PasskeyCredential[] }>('/auth/passkey'),
   removePasskey: (id: number) => del<unknown>(`/auth/passkey/${id}`),
@@ -217,6 +260,21 @@ export const usersApi = {
   create: (data: Record<string, unknown>) => post<User>('/users', data),
   update: (id: number, data: Record<string, unknown>) => put<User>(`/users/${id}`, data),
   remove: (id: number) => del<unknown>(`/users/${id}`)
+}
+
+// ---------- 安全中心（管理员） ----------
+export const auditApi = {
+  list: (params: Record<string, unknown>) =>
+    get<{ list: AuditLog[]; total: number }>('/audit-logs', { params })
+}
+
+export const securityApi = {
+  bans: () => get<{ list: Ban[] }>('/security/bans'),
+  createBan: (data: Record<string, unknown>) => post<Ban>('/security/bans', data),
+  deleteBan: (id: number) => del<unknown>(`/security/bans/${id}`),
+  watchedUsers: () => get<{ list: WatchedUser[] }>('/security/watched-users'),
+  updateWatch: (id: number, data: Record<string, unknown>) =>
+    put<unknown>(`/security/watched-users/${id}`, data)
 }
 
 // ---------- 登录渠道 ----------

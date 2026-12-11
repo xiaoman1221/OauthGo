@@ -11,6 +11,7 @@ import { Separator } from '@/components/ui/separator'
 import { ConfirmDialog } from '@/components/ui/confirm'
 import { authApi, type Binding, type PasskeyCredential, type UserSessionInfo } from '@/lib/api'
 import { isWebAuthnSupported, startPasskeyRegistration } from '@/lib/passkey'
+import { ShieldOff } from 'lucide-react'
 import { useUserStore } from '@/store/user'
 import { cn } from '@/lib/utils'
 
@@ -30,6 +31,7 @@ export default function UserCenter() {
   const userInfo = useUserStore((s) => s.userInfo)
   const setUserInfo = useUserStore((s) => s.setUserInfo)
   const fetchUser = useUserStore((s) => s.fetchUser)
+  const logout = useUserStore((s) => s.logout)
 
   const [tab, setTab] = useState<Tab>('profile')
   const [bindings, setBindings] = useState<Binding[]>([])
@@ -64,6 +66,7 @@ export default function UserCenter() {
 
   // sessions
   const [sessions, setSessions] = useState<UserSessionInfo[]>([])
+  const [revokeAllOpen, setRevokeAllOpen] = useState(false)
 
   // userInfo 是父组件异步拉取的：挂在时可能仍为 null。单独用 effect 同步，
   // 等它到达后再填充表单，否则硬刷新用户中心会看到一片空白输入框。
@@ -160,6 +163,18 @@ export default function UserCenter() {
       setSessions(Array.isArray(data.list) ? data.list : [])
     } catch {
       setSessions([])
+    }
+  }
+
+  // 一键吊销全部登录凭证：删除所有会话 + 作废所有已签发 JWT
+  const onRevokeAll = async () => {
+    try {
+      await authApi.revokeAll()
+      toast.success('已吊销全部登录凭证，请重新登录')
+      logout()
+      navigate('/login', { replace: true })
+    } catch (err) {
+      toast.error((err as Error).message)
     }
   }
 
@@ -459,6 +474,21 @@ export default function UserCenter() {
               <p className="mb-4 text-sm text-muted-foreground">
                 登录会话用于 OIDC 授权页免重复登录（单点登录）。吊销后对应设备下次授权需重新登录。
               </p>
+              <div className="mb-5 flex items-center justify-between gap-4 rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3">
+                <div>
+                  <div className="text-sm font-medium">吊销所有登录凭证</div>
+                  <div className="mt-0.5 text-xs text-muted-foreground">
+                    所有设备的在线会话与已签发令牌立即失效，需要重新登录；Passkey 与第三方绑定保留。
+                  </div>
+                </div>
+                <Button
+                  variant="outline"
+                  className="shrink-0 text-destructive"
+                  onClick={() => setRevokeAllOpen(true)}
+                >
+                  <ShieldOff className="h-4 w-4" /> 一键吊销
+                </Button>
+              </div>
               {sessions.length === 0 && (
                 <p className="text-sm text-muted-foreground">当前没有有效的登录会话。</p>
               )}
@@ -498,6 +528,16 @@ export default function UserCenter() {
 
       <Separator className="mt-12" />
       <p className="mt-4 text-xs text-muted-foreground">OauthGo · 统一授权管理平台</p>
+
+      <ConfirmDialog
+        open={revokeAllOpen}
+        onOpenChange={setRevokeAllOpen}
+        title="吊销所有登录凭证？"
+        description="所有设备的登录会话与已签发令牌将立即失效，当前设备也会退出登录。Passkey 与第三方绑定不会被删除。"
+        confirmText="确认吊销"
+        destructive
+        onConfirm={onRevokeAll}
+      />
 
       <ConfirmDialog
         open={!!unbindTarget}

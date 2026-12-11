@@ -51,4 +51,13 @@ func SweepExpiredData() {
 	if err := database.DB.Where("expires_at < ?", now).Delete(&models.UserSession{}).Error; err != nil {
 		log.Printf("[sweep] 清理过期会话失败: %v", err)
 	}
+
+	// 审计日志按保留天数滚动清理，避免单文件 SQLite 无限膨胀
+	if days := GetIntSetting("audit_log_retention_days", 90); days > 0 {
+		if n, err := PurgeAuditLogs(now.AddDate(0, 0, -days)); err != nil {
+			log.Printf("[sweep] 清理审计日志失败: %v", err)
+		} else if n > 0 {
+			log.Printf("[sweep] 已清理 %d 条过期审计日志", n)
+		}
+	}
 }

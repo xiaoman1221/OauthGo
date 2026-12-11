@@ -45,6 +45,7 @@ func DefaultSettingDefs() []SettingDef {
 		{Key: "oauth_jwt_private_key", Value: "", Description: "OAuth2/OIDC id_token 签名私钥（RS256，首次签发自动生成）", Group: "security", Sensitive: true},
 		{Key: "code_length", Value: "6", Description: "验证码长度", Group: "security"},
 		{Key: "code_expire_minutes", Value: "10", Description: "验证码有效期（分钟）", Group: "security"},
+		{Key: "audit_log_retention_days", Value: "90", Description: "操作/审计日志保留天数（1-3650）", Group: "security"},
 
 		// 头像设置
 		{Key: "avatar_source", Value: "auto", Description: "头像来源（auto：QQ邮箱自动用QQ头像，其余用Gravatar / qq：仅QQ邮箱用QQ头像 / gravatar：全部使用Gravatar）", Group: "avatar"},

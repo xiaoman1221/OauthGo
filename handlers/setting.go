@@ -1,6 +1,9 @@
 package handlers
 
 import (
+	"strconv"
+	"strings"
+
 	"OauthGo/models"
 	"OauthGo/services"
 	"OauthGo/utils"
@@ -52,6 +55,10 @@ func UpdateSettings(c *gin.Context) {
 			utils.FailBadRequest(c, "未知的设置项: "+item.Key)
 			return
 		}
+		if msg := validateSettingValue(item.Key, item.Value); msg != "" {
+			utils.FailBadRequest(c, msg)
+			return
+		}
 	}
 
 	for _, item := range req.Items {
@@ -66,6 +73,45 @@ func UpdateSettings(c *gin.Context) {
 		services.SetSetting(item.Key, value)
 	}
 	utils.SuccessMsg(c, "保存成功")
+}
+
+// validateSettingValue 校验与安全策略相关的设置项取值，避免改出危险配置
+func validateSettingValue(key, value string) string {
+	switch key {
+	case "default_role":
+		if v := strings.ToLower(strings.TrimSpace(value)); v != "user" && v != "admin" {
+			return "默认注册角色只能是 user 或 admin"
+		} else if v == "admin" {
+			// 否则开放注册 = 注册即管理员
+			return "出于安全考虑，默认注册角色不能设为 admin"
+		}
+	case "password_min_length":
+		n, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil || n < 6 || n > 72 {
+			return "密码最小长度需在 6-72 之间（bcrypt 上限 72 字节）"
+		}
+	case "code_length":
+		n, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil || n < 4 || n > 12 {
+			return "验证码长度需在 4-12 之间"
+		}
+	case "code_expire_minutes":
+		n, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil || n < 1 || n > 60 {
+			return "验证码有效期需在 1-60 分钟之间"
+		}
+	case "user_max_apps":
+		n, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil || n < 1 || n > 1000 {
+			return "普通用户应用上限需在 1-1000 之间"
+		}
+	case "audit_log_retention_days":
+		n, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil || n < 1 || n > 3650 {
+			return "审计日志保留天数需在 1-3650 之间"
+		}
+	}
+	return ""
 }
 
 // TestSMTP 发送测试邮件

@@ -9,6 +9,7 @@ import (
 	"OauthGo/utils"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // ListUsers 用户列表（管理员）
@@ -141,12 +142,23 @@ func UpdateUser(c *gin.Context) {
 		}
 		updates["email"] = req.Email
 	}
-	if req.Role != "" {
+	if req.Role != "" && req.Role != user.Role {
 		if req.Role != "admin" && req.Role != "user" {
 			utils.FailBadRequest(c, "角色不合法（admin / user）")
 			return
 		}
+		// 不能把最后一个管理员降级，否则系统将无人可管理
+		if user.Role == "admin" && req.Role != "admin" {
+			var admins int64
+			database.DB.Model(&models.User{}).Where("role = ?", "admin").Count(&admins)
+			if admins <= 1 {
+				utils.FailBadRequest(c, "不能降级最后一个管理员")
+				return
+			}
+		}
 		updates["role"] = req.Role
+		// 角色变更后旧令牌立即失效（降级不能靠 24 小时过期才生效）
+		updates["token_version"] = gorm.Expr("token_version + 1")
 	}
 	if req.Password != "" {
 		hash, err := utils.HashPassword(req.Password)
@@ -156,6 +168,7 @@ func UpdateUser(c *gin.Context) {
 		}
 		updates["password"] = hash
 		updates["password_set"] = true
+		updates["token_version"] = gorm.Expr("token_version + 1")
 		// 重置密码后吊销该用户全部登录会话
 		services.DeleteUserSessions(uint(id))
 	}

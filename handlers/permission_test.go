@@ -23,7 +23,7 @@ func newTestAdmin(t *testing.T) (models.User, string) {
 	if err := database.DB.Create(&admin).Error; err != nil {
 		t.Fatalf("创建测试管理员失败: %v", err)
 	}
-	token, err := utils.GenerateToken(admin.ID, admin.Role)
+	token, err := utils.GenerateToken(admin.ID, admin.Role, admin.TokenVersion)
 	if err != nil {
 		t.Fatalf("生成 token 失败: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestAdminRoleRealtime(t *testing.T) {
 		t.Fatalf("降级后旧令牌应立即 403: %d %v", code, m)
 	}
 
-	// 删除后：同样 403
+	// 删除后：身份已不存在，按 401 处理（JWT 中间件以数据库为准）
 	if err := database.DB.Model(&admin).Update("role", "admin").Error; err != nil {
 		t.Fatalf("恢复失败: %v", err)
 	}
@@ -89,8 +89,8 @@ func TestAdminRoleRealtime(t *testing.T) {
 		t.Fatalf("删除失败: %v", err)
 	}
 	code, _ = doAuthedJSON(t, http.MethodGet, "/api/users", "", adminToken)
-	if code != http.StatusForbidden {
-		t.Fatalf("删除后旧令牌应 403: %d", code)
+	if code != http.StatusUnauthorized {
+		t.Fatalf("删除后旧令牌应 401: %d", code)
 	}
 }
 

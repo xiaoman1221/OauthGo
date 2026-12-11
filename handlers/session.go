@@ -10,6 +10,7 @@ import (
 	"OauthGo/utils"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // sessionFromCookie 从请求读取并校验 OIDC 登录会话；无效返回 nil
@@ -57,6 +58,29 @@ func establishSession(c *gin.Context, userID uint) {
 		return // 会话建立失败不阻断登录主流程
 	}
 	setSessionCookie(c, id, time.Now().Add(services.SessionTTL))
+}
+
+// RevokeAllCredentials 一键吊销当前用户的全部登录凭证：
+//   - 删除所有在线会话（所有设备立即退出）；
+//   - token_version 自增，此前签发的所有 JWT 立即失效；
+//   - 清除当前浏览器的会话 Cookie。
+//
+// 第三方绑定与 Passkey 不删除（它们用于重新登录），仅吊销「已登录状态」。
+func RevokeAllCredentials(c *gin.Context) {
+	uid := currentUserID(c)
+	if uid == 0 {
+		utils.FailUnauthorized(c)
+		return
+	}
+
+	services.DeleteUserSessions(uid)
+	if err := database.DB.Model(&models.User{}).Where("id = ?", uid).
+		Update("token_version", gorm.Expr("token_version + 1")).Error; err != nil {
+		utils.FailInternal(c, "吊销失败")
+		return
+	}
+	clearSessionCookie(c)
+	utils.SuccessMsg(c, "已吊销全部登录凭证，请重新登录")
 }
 
 // Logout 退出登录：吊销 OIDC 会话并清除 Cookie（会话 Cookie 即凭据，无需 JWT）

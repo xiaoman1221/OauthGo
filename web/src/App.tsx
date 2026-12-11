@@ -10,6 +10,7 @@ import Apps from '@/pages/Apps'
 import Logins from '@/pages/Logins'
 import Providers from '@/pages/Providers'
 import ProviderDocs from '@/pages/ProviderDocs'
+import SecurityCenter from '@/pages/SecurityCenter'
 import ServiceDocs from '@/pages/ServiceDocs'
 import UserCenter from '@/pages/UserCenter'
 import Settings from '@/pages/Settings'
@@ -53,6 +54,14 @@ export default function App() {
         <Route path="/logins" element={<Logins />} />
         <Route path="/user-center" element={<UserCenter />} />
         <Route path="/docs/service" element={<ServiceDocs />} />
+        <Route
+          path="/security"
+          element={
+            <RequireAdmin>
+              <SecurityCenter />
+            </RequireAdmin>
+          }
+        />
         <Route
           path="/providers"
           element={

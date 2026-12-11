@@ -23,6 +23,10 @@ func Setup() *gin.Engine {
 	r.Use(gin.Recovery())
 	r.Use(securityHeaders())
 	r.Use(requestLogger())
+	// 操作与安全审计：写操作、越权/限流等被拒绝的访问都会落库
+	r.Use(middleware.Audit())
+	// 客户端 IP 封禁（用户级封禁在 JWT / 登录流程中校验）
+	r.Use(middleware.BanGuard())
 
 	// 默认不信任任何代理（禁止伪造 X-Forwarded-For 污染 c.ClientIP 审计）。
 	// 部署在反向代理后时，通过环境变量 TRUSTED_PROXIES 配置可信代理 CIDR（逗号分隔）。
@@ -134,6 +138,8 @@ func Setup() *gin.Engine {
 			auth.GET("/bindings", middleware.JWT(), handlers.MyBindings)
 			auth.PUT("/me", middleware.JWT(), handlers.UpdateProfile)
 			auth.PUT("/password", middleware.JWT(), handlers.ChangePassword)
+			// 一键吊销本账号全部登录凭证（在线会话 + 已签发 JWT）
+			auth.POST("/revoke-all", middleware.JWT(), handlers.RevokeAllCredentials)
 			auth.GET("/bind/:provider", middleware.JWT(), handlers.BindLogin)
 			auth.POST("/bind/:provider", middleware.JWT(), handlers.BindLogin)
 			auth.DELETE("/bind/:provider", middleware.JWT(), handlers.UnbindLogin)
@@ -170,6 +176,24 @@ func Setup() *gin.Engine {
 				adminSettings.PUT("", handlers.UpdateSettings)
 				adminSettings.POST("/test/smtp", handlers.TestSMTP)
 				adminSettings.POST("/test/sms", handlers.TestSMS)
+			}
+
+			// 操作日志（管理员）
+			auditLogs := authed.Group("/audit-logs")
+			auditLogs.Use(middleware.AdminOnly())
+			{
+				auditLogs.GET("", handlers.ListAuditLogs)
+			}
+
+			// 安全中心（管理员）：封禁管理 + 重点监控
+			securityGroup := authed.Group("/security")
+			securityGroup.Use(middleware.AdminOnly())
+			{
+				securityGroup.GET("/bans", handlers.ListBans)
+				securityGroup.POST("/bans", handlers.CreateBan)
+				securityGroup.DELETE("/bans/:id", handlers.DeleteBan)
+				securityGroup.GET("/watched-users", handlers.ListWatchedUsers)
+				securityGroup.PUT("/watched-users/:id", handlers.UpdateUserWatch)
 			}
 
 			// 用户管理模块（管理员）

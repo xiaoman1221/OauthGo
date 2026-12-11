@@ -93,6 +93,8 @@ func RainbowConnect(c *gin.Context) {
 	case "login":
 		app, errMsg := resolveApp(appID, appKey, services.ModeRainbow, services.ModeCompat)
 		if app == nil {
+			// appid/appkey 校验失败属于攻击面：HTTP 200 但业务失败，需显式记安全事件
+			services.RecordSecurityEvent(c, "security.app_auth_failed", services.AuditResultDenied, errMsg)
 			rainbowResponse(c, 1, errMsg, "", nil)
 			return
 		}
@@ -107,6 +109,7 @@ func RainbowConnect(c *gin.Context) {
 	case "callback":
 		app, errMsg := resolveApp(appID, appKey, services.ModeRainbow, services.ModeCompat)
 		if app == nil {
+			services.RecordSecurityEvent(c, "security.app_auth_failed", services.AuditResultDenied, errMsg)
 			rainbowResponse(c, 1, errMsg, "", nil)
 			return
 		}
@@ -129,6 +132,7 @@ func RainbowConnect(c *gin.Context) {
 	case "query":
 		app, errMsg := resolveApp(appID, appKey, services.ModeRainbow, services.ModeCompat)
 		if app == nil {
+			services.RecordSecurityEvent(c, "security.app_auth_failed", services.AuditResultDenied, errMsg)
 			rainbowResponse(c, 1, errMsg, "", nil)
 			return
 		}
@@ -224,6 +228,7 @@ func RESTUserInfo(c *gin.Context) {
 		"code":  params["code"],
 		"type":  params["type"],
 	}, app.AppKey, sign) {
+		services.RecordSecurityEvent(c, "security.signature_invalid", services.AuditResultDenied, "签名校验失败")
 		restFail(c, 1, "签名校验失败")
 		return
 	}
@@ -264,6 +269,7 @@ func RESTQuery(c *gin.Context) {
 		"type":       params["type"],
 		"social_uid": params["social_uid"],
 	}, app.AppKey, sign) {
+		services.RecordSecurityEvent(c, "security.signature_invalid", services.AuditResultDenied, "签名校验失败")
 		restFail(c, 1, "签名校验失败")
 		return
 	}

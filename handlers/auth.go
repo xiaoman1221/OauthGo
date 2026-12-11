@@ -66,6 +66,7 @@ func Register(c *gin.Context) {
 	req.Username = strings.TrimSpace(req.Username)
 	req.Email = strings.TrimSpace(req.Email)
 	req.Phone = strings.TrimSpace(req.Phone)
+	c.Set("audit_username", req.Username)
 
 	if req.Username == "" {
 		utils.FailBadRequest(c, "用户名不能为空")
@@ -121,8 +122,13 @@ func Register(c *gin.Context) {
 		return
 	}
 
-	role := services.GetSetting("default_role", "user")
-	if role == "" {
+	role := strings.ToLower(strings.TrimSpace(services.GetSetting("default_role", "user")))
+	// 防越权：注册默认角色只能是普通用户。即使历史数据把 default_role 留成了 admin，
+	// 也绝不允许「注册即管理员」。
+	if role != "user" && role != "admin" {
+		role = "user"
+	}
+	if role == "admin" {
 		role = "user"
 	}
 	user := models.User{
@@ -167,6 +173,7 @@ func Login(c *gin.Context) {
 	}
 
 	account := strings.TrimSpace(req.Username)
+	c.Set("audit_username", account)
 	accountKey := "login:account:" + account
 	// 防在线爆破：IP 维度限制总量，账号维度限制单个账号
 	if !services.AllowAttempt("login:ip:"+c.ClientIP(), loginIPLimit, loginWindow) ||
@@ -188,8 +195,13 @@ func Login(c *gin.Context) {
 		return
 	}
 	services.ResetAttempts(accountKey)
+	// 封禁账号即使密码正确也不签发令牌
+	if services.IsUserBanned(user.ID) {
+		utils.Fail(c, http.StatusForbidden, "账号已被封禁")
+		return
+	}
 
-	token, err := utils.GenerateToken(user.ID, user.Role)
+	token, err := utils.GenerateToken(user.ID, user.Role, user.TokenVersion)
 	if err != nil {
 		utils.FailInternal(c, "生成令牌失败")
 		return
@@ -233,6 +245,7 @@ func SendCode(c *gin.Context) {
 	}
 
 	account := strings.TrimSpace(req.Account)
+	c.Set("audit_username", account)
 	if req.Scope == "" || (req.Scope != "register" && req.Scope != "reset" && req.Scope != "bind") {
 		utils.FailBadRequest(c, "验证码类型错误")
 		return
@@ -313,6 +326,7 @@ func ForgotPassword(c *gin.Context) {
 	}
 
 	account := strings.TrimSpace(req.Account)
+	c.Set("audit_username", account)
 	if !services.AllowAttempt("forgot:ip:"+c.ClientIP(), forgotIPLimit, forgotWindow) ||
 		!services.AllowAttempt("forgot:account:"+account, forgotAccountLimit, forgotWindow) {
 		tooManyAttempts(c, "找回密码操作过于频繁，请稍后再试")
@@ -375,7 +389,11 @@ func LoginCodeExchange(c *gin.Context) {
 		utils.FailBadRequest(c, err.Error())
 		return
 	}
-	token, err := utils.GenerateToken(user.ID, user.Role)
+	if services.IsUserBanned(user.ID) {
+		utils.Fail(c, http.StatusForbidden, "账号已被封禁")
+		return
+	}
+	token, err := utils.GenerateToken(user.ID, user.Role, user.TokenVersion)
 	if err != nil {
 		utils.FailInternal(c, "生成令牌失败")
 		return

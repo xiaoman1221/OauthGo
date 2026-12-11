@@ -10,6 +10,8 @@ import (
 	"OauthGo/database"
 	"OauthGo/models"
 	"OauthGo/utils"
+
+	"gorm.io/gorm"
 )
 
 const (
@@ -160,6 +162,8 @@ func ChangePassword(userID uint, newPassword string) error {
 	if err := database.DB.Model(&user).Updates(map[string]interface{}{
 		"password":     hash,
 		"password_set": true,
+		// 令牌版本自增：改密前签发的 JWT 立即失效（被盗令牌无法继续使用）
+		"token_version": gorm.Expr("token_version + 1"),
 	}).Error; err != nil {
 		return err
 	}
