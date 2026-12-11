@@ -24,6 +24,7 @@ permissions:
 jobs:
   # 1. 解析版本号（两边都跑）：标签优先，否则从提交信息中匹配 vX.Y.Z
   resolve-version:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.detect.outputs.version }}
@@ -50,6 +51,7 @@ jobs:
   frontend:
     needs: resolve-version
     if: needs.resolve-version.outputs.version != ''
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -84,6 +86,7 @@ jobs:
   build:
     needs: [resolve-version, frontend]
     if: needs.resolve-version.outputs.version != ''
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -141,6 +144,7 @@ jobs:
   release:
     needs: [build, resolve-version]
     if: needs.resolve-version.outputs.version != ''
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -199,15 +203,37 @@ jobs:
           echo "私有环境 Release 发布完成：${VERSION}"
 
   # 5. 🐳 Docker 构建与镜像推送（仅 GitHub 官方环境执行，私有环境跳过）
+  #
+  # ⚠️ 不要在容器里编译：buildx 多架构构建会把 golang / node 构建阶段放进 QEMU 模拟的
+  # arm64 容器里执行 npm ci + go build，实测跑满 GitHub Actions 单 job 6 小时上限后被取消。
+  # 这里改为在原生 runner 上交叉编译两个 linux 架构的二进制，再用 Dockerfile.release
+  # 只做 COPY 打包，整个 job 从数小时降到 1~2 分钟。
   docker:
-    needs: resolve-version
+    needs: [resolve-version, frontend]
     if: needs.resolve-version.outputs.version != '' && github.server_url == 'https://github.com'
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     env:
       DH_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Download frontend dist
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: web/dist
+      - name: Build linux binaries
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          mkdir -p dist
+          GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/oauthgo-linux-amd64 .
+          GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/oauthgo-linux-arm64 .
+          ls -lh dist
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - name: Log in to GitHub Container Registry
@@ -226,6 +252,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          file: Dockerfile.release
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
@@ -238,6 +265,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          file: Dockerfile.release
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |

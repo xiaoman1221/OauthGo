@@ -1,0 +1,36 @@
+# ===== 发布用运行镜像（CI 专用）=====
+#
+# 与根目录 Dockerfile 的区别：这里不把源码拷进容器编译，而是直接打包 CI 在原生 runner
+# 上交叉编译好的 linux 二进制与前端构建产物。
+#
+# 原因：buildx 多架构构建会把 golang / node 构建阶段放进 QEMU 模拟的 arm64 容器里执行
+# npm ci + go build，实测超过 GitHub Actions 单 job 的 6 小时上限被取消。
+# 改成“原生编译 + 只做 COPY”后，整个镜像构建只需数秒。
+#
+# 构建上下文需要：
+#   dist/oauthgo-linux-amd64
+#   dist/oauthgo-linux-arm64
+#   web/dist/...
+#
+# 用法（CI）：
+#   docker buildx build --platform linux/amd64,linux/arm64 -f Dockerfile.release .
+# 本地从源码完整构建仍使用根目录 Dockerfile：docker build -t oauthgo .
+
+ARG BASE_RUNTIME_IMAGE=alpine:3.20
+FROM ${BASE_RUNTIME_IMAGE}
+
+# TARGETOS / TARGETARCH 由 buildx 按 --platform 自动注入
+ARG TARGETOS
+ARG TARGETARCH
+
+RUN apk add --no-cache ca-certificates tzdata
+
+WORKDIR /app
+COPY dist/oauthgo-${TARGETOS}-${TARGETARCH} /app/oauthgo
+COPY web/dist /app/web/dist
+
+ENV GIN_MODE=release \
+    DB_PATH=/app/data/data.db
+EXPOSE 8080
+VOLUME /app/data
+CMD ["/app/oauthgo"]

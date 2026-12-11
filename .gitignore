@@ -16,6 +16,8 @@ web/dist/
 # Go
 bin/
 build/
+# CI 交叉编译产物（Dockerfile.release 的构建上下文）
+/dist/
 
 # IDE
 .idea/

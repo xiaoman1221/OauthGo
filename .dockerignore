@@ -3,5 +3,6 @@
 data.db
 bin/
 web/node_modules
-web/dist
+# web/dist 不能忽略：Dockerfile.release 直接打包预构建产物（CI 使用）
+# 根目录 Dockerfile 会在镜像内重新构建并覆盖它，两不冲突
 *.log

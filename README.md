@@ -43,6 +43,10 @@ docker build -t xiaoman1221/oauthgo:latest .
 docker compose up -d
 ```
 
+> CI 发布使用 `Dockerfile.release`：在 runner 上原生交叉编译出 linux/amd64、linux/arm64
+> 二进制后只做 COPY 打包，避免 buildx 在 QEMU 模拟的 arm64 容器里跑 npm ci + go build
+> 而触发 6 小时 job 上限。本地从源码完整构建仍使用根目录 `Dockerfile`。
+
 <details>
 <summary>中国大陆网络环境构建</summary>
 
