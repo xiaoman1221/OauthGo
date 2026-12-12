@@ -55,14 +55,20 @@ func (p *AlipayProvider) GetUserInfo(code string) (*UserInfo, error) {
 			Code        string `json:"code"`
 			Msg         string `json:"msg"`
 		} `json:"alipay_system_oauth_token_response"`
+		// 网关级错误（签名错误、权限不足等）走 error_response
+		ErrorResponse struct {
+			Code   string `json:"code"`
+			Msg    string `json:"msg"`
+			SubMsg string `json:"sub_msg"`
+		} `json:"error_response"`
 	}
 	if err := p.callGateway(params, privateKey, &tokenResp); err != nil {
 		return nil, err
 	}
 	if tokenResp.AlipaySystemOauthTokenResponse.AccessToken == "" {
 		return nil, fmt.Errorf("支付宝获取 access_token 失败: %s %s",
-			tokenResp.AlipaySystemOauthTokenResponse.Code,
-			tokenResp.AlipaySystemOauthTokenResponse.Msg)
+			firstNonEmpty(tokenResp.ErrorResponse.Code, tokenResp.AlipaySystemOauthTokenResponse.Code),
+			firstNonEmpty(tokenResp.ErrorResponse.SubMsg, tokenResp.ErrorResponse.Msg, tokenResp.AlipaySystemOauthTokenResponse.Msg))
 	}
 
 	accessToken := tokenResp.AlipaySystemOauthTokenResponse.AccessToken

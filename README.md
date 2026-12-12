@@ -166,6 +166,13 @@ GET /connect.php?act=callback&appid={appid}&appkey={appkey}&type=gitee&code={cod
 - **一键吊销凭证**：用户中心「在线会话」提供一键吊销，删除全部会话并把 `token_version` 自增，所有旧令牌立即失效。
 - **保留期**：审计日志按设置项 `audit_log_retention_days`（默认 90 天）自动清理。
 
+### 第三方登录失败怎么排查
+
+1. **先确认 `HOST`**：回调地址由 `HOST` 拼成（`{HOST}/api/oauth/{渠道}/callback`），OIDC issuer 也取自它。未配置时启动日志会打印 `[WARN] 未配置 HOST`，此时回跳会指向 localhost。
+2. **看安全中心的审计日志**：筛选动作 `auth.oauth.callback`，失败记录包含渠道名与具体原因（换取 token 失败、open_id 为空、用户被封禁等）。
+3. **用户取消授权**：渠道回跳会带 `error=access_denied`，系统会回到登录页并提示，不再停留在回调地址。
+4. **渠道配置**：企业微信仅支持企业自建应用（CorpApp）；飞书需在开发者后台配置重定向 URL 并开通通讯录相关权限（否则拿不到 open_id）。
+
 ### 通用 OAuth2/OIDC 登录渠道（作为客户端）
 
 在「登录渠道」中启用 `oauth2` 渠道，填入外部身份源的 Discovery URL（或手动端点）+ Client ID/Secret + scope，即可使用外部 OIDC 身份源登录，并可作为登录类型透传给目标站点。

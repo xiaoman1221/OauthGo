@@ -293,21 +293,11 @@ export const channelSchemas: Record<string, ProviderSchemaRaw> = {
     ],
     callbackNote: '在企业微信管理后台自建应用「开发者接口 → 网页授权及 JS-SDK」配置可信域名。',
     configFields: [
-      { key: 'agent_id', label: 'AgentId', type: 'input', placeholder: '企业自建应用 AgentId' },
-      {
-        key: 'login_type',
-        label: '登录类型',
-        type: 'select',
-        options: [
-          { label: '企业自建应用（CorpApp）', value: 'CorpApp' },
-          { label: '第三方应用（ServiceApp）', value: 'ServiceApp' }
-        ]
-      }
+      { key: 'agent_id', label: 'AgentId', type: 'input', placeholder: '企业自建应用 AgentId' }
     ],
     divider: '扩展配置',
     notes: [
-      '登录类型：CorpApp 为企业自建应用，ServiceApp 为第三方应用。',
-      '第三方应用场景下 corp_id 填服务商 corpid。',
+      '当前仅支持企业自建应用（CorpApp）扫码登录，第三方应用（ServiceApp）暂不支持。',
       '配置需企业微信管理员操作。'
     ]
   },

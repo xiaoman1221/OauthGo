@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ArrowRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -48,6 +48,8 @@ function isDarkColor(hex: string): boolean {
 
 export default function Login() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const errorMessage = searchParams.get('error')
   const token = useUserStore((s) => s.token)
   const login = useUserStore((s) => s.login)
 
@@ -60,12 +62,19 @@ export default function Login() {
   const [bg, setBg] = useState<LoginBackground>({ style: {}, onDark: false, scrim: false })
   const hasBackground = bg.style.backgroundImage !== undefined || bg.style.backgroundColor !== undefined
 
-  // 已登录用户直接进入控制台
+  // 已登录用户直接进入控制台（带错误信息时先展示错误，避免被自动跳转吞掉）
   useEffect(() => {
-    if (token) {
+    if (token && !errorMessage) {
       navigate('/dashboard', { replace: true })
     }
-  }, [token, navigate])
+  }, [token, errorMessage, navigate])
+
+  // 第三方登录失败会回到 /login?error=xxx，这里提示并清理地址栏
+  useEffect(() => {
+    if (!errorMessage) return
+    toast.error(errorMessage)
+    navigate('/login', { replace: true })
+  }, [errorMessage, navigate])
 
   useEffect(() => {
     providersApi

@@ -192,8 +192,15 @@ func OAuthLogin(c *gin.Context) {
 // OAuthCallback 第三方渠道回调
 func OAuthCallback(c *gin.Context) {
 	name := c.Param("provider")
-	// 同时支持 GET query 与表单 POST（如 Apple 的 response_mode=form_post）
+	// 同时支持 GET query 与表单 POST（如 Apple 的 response_mode=form_post）。
+	// 授权码参数名并不统一：钉钉回传 authCode、支付宝回传 auth_code，其余渠道为标准 code。
 	code := c.Request.FormValue("code")
+	if code == "" {
+		code = c.Request.FormValue("authCode")
+	}
+	if code == "" {
+		code = c.Request.FormValue("auth_code")
+	}
 	state := c.Request.FormValue("state")
 
 	// state 一次性消费后按 Kind 分派（目标站点登录 / 账号绑定 / OAuth2 授权 / 主站登录）
@@ -224,7 +231,7 @@ func OAuthCallback(c *gin.Context) {
 	case services.StateKindLogin:
 		// 主站登录：从发起到回跳之间管理员可能已关闭该渠道的主站开关，这里再校验一次
 		if _, ok := loadProviderForMainSite(name); !ok {
-			utils.Fail(c, http.StatusForbidden, "该登录渠道未开放主站登录")
+			loginErrorRedirect(c, name, "该登录渠道未开放主站登录或已被停用")
 			return
 		}
 	default:
@@ -232,21 +239,36 @@ func OAuthCallback(c *gin.Context) {
 		return
 	}
 
+	// 渠道回传错误：用户在授权页点「拒绝」时（飞书 / Google / GitHub 等会带 error 参数）
+	if errCode := c.Request.FormValue("error"); errCode != "" {
+		desc := c.Request.FormValue("error_description")
+		if desc == "" {
+			desc = errCode
+		}
+		loginErrorRedirect(c, name, "第三方授权未完成："+desc, errCode)
+		return
+	}
+	if code == "" {
+		loginErrorRedirect(c, name, "未获取到授权码，请重新登录")
+		return
+	}
+
 	prov, ok := loadProvider(name)
 	if !ok {
-		utils.FailNotFound(c, "登录渠道不存在或未启用")
+		loginErrorRedirect(c, name, "登录渠道不存在或未启用")
 		return
 	}
 
 	info, err := prov.GetUserInfo(code)
 	if err != nil {
-		utils.FailInternal(c, "获取用户信息失败："+err.Error())
+		// 具体错误只写审计日志，页面上给用户可理解的提示
+		loginErrorRedirect(c, name, "获取第三方用户信息失败，请检查渠道配置", err.Error())
 		return
 	}
 
 	user, err := finishLogin(c, name, info)
 	if err != nil {
-		utils.FailInternal(c, "登录失败："+err.Error())
+		loginErrorRedirect(c, name, err.Error())
 		return
 	}
 
@@ -254,11 +276,52 @@ func OAuthCallback(c *gin.Context) {
 	// 回调页同时兼容旧的 ?token= 参数（自动适配）。
 	loginCode, err := services.IssuePlatformLoginCode(user.ID)
 	if err != nil {
-		utils.FailInternal(c, "签发登录码失败")
+		loginErrorRedirect(c, name, "签发登录码失败，请稍后重试", err.Error())
 		return
 	}
 
+	// 记录一次成功的第三方登录（回调是 302，审计中间件默认不记录成功的读请求）
+	services.RecordAudit(services.AuditEntry{
+		UserID:    user.ID,
+		Username:  user.Username,
+		Action:    "auth.oauth.callback",
+		Result:    services.AuditResultSuccess,
+		Resource:  "auth",
+		Method:    c.Request.Method,
+		Path:      c.Request.URL.Path,
+		IP:        c.ClientIP(),
+		UserAgent: c.Request.UserAgent(),
+		Status:    http.StatusFound,
+		Message:   "渠道: " + name,
+	})
+
 	c.Redirect(302, buildRedirectURL(baseHost()+"/oauth-callback", map[string]string{"code": loginCode}))
+}
+
+// loginErrorRedirect 主站第三方登录失败时回到登录页并展示原因。
+//
+// 早期实现直接返回 500 JSON：浏览器会停在渠道回调地址上（表现为「登录后不跳转」），
+// 而用户刷新时 state 已被消费，只会看到「state 校验失败」。改成 302 回 /login?error=，
+// 既能让用户看到可读的失败原因，也避免把错误页留在回调地址上。
+//
+// 详细原因（可能包含渠道接口返回）只写审计日志，不放到 URL 里。
+func loginErrorRedirect(c *gin.Context, providerName, userMessage string, details ...string) {
+	auditMessage := providerName + ": " + userMessage
+	if len(details) > 0 && details[0] != "" {
+		auditMessage += " | " + details[0]
+	}
+	services.RecordAudit(services.AuditEntry{
+		Action:    "auth.oauth.callback",
+		Result:    services.AuditResultFailed,
+		Resource:  "auth",
+		Method:    c.Request.Method,
+		Path:      c.Request.URL.Path,
+		IP:        c.ClientIP(),
+		UserAgent: c.Request.UserAgent(),
+		Status:    http.StatusFound,
+		Message:   auditMessage,
+	})
+	c.Redirect(http.StatusFound, buildRedirectURL(baseHost()+"/login", map[string]string{"error": userMessage}))
 }
 
 // handleAppCallback 目标站点登录回调：签发授权码并跳回目标站点

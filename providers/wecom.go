@@ -5,12 +5,15 @@ import (
 	"net/url"
 )
 
-// WeComProvider 企业微信登录（支持企业自建 CorpApp 与第三方 ServiceApp）
+// WeComProvider 企业微信登录（企业自建应用 CorpApp）。
+//
 // 扩展配置:
-//   - agent_id:      企业自建应用的 AgentId
-//   - corp_id:       企业 ID（第三方应用时为服务商的 corpid）
-//   - login_type:    CorpApp（默认，企业自建）/ ServiceApp（第三方）
-//   - suite_secret:  第三方应用时使用
+//   - agent_id:  企业自建应用的 AgentId
+//   - corp_id:   企业 ID（留空则用 ClientID）
+//
+// 说明：第三方应用（ServiceApp）的登录需要 suite_access_token，而 suite_access_token
+// 依赖企业微信每 10 分钟推送一次的 suite_ticket，当前架构没有接收通道，无法可靠实现，
+// 因此不再对外暴露该选项（选它会「授权成功但登录必然失败」）。
 type WeComProvider struct {
 	cfg Config
 }
@@ -18,15 +21,10 @@ type WeComProvider struct {
 func (p *WeComProvider) Name() string { return "wecom" }
 
 func (p *WeComProvider) GetAuthURL(state string) string {
-	loginType := p.cfg.ExtraString("login_type")
-	if loginType == "" {
-		loginType = "CorpApp"
-	}
-
 	redirect := url.QueryEscape(p.cfg.RedirectURL)
 	return fmt.Sprintf(
-		"https://login.work.weixin.qq.com/wwlogin/sso/login?login_type=%s&appid=%s&agentid=%s&redirect_uri=%s&state=%s",
-		loginType, p.cfg.ClientID, p.cfg.ExtraString("agent_id"), redirect, url.QueryEscape(state))
+		"https://login.work.weixin.qq.com/wwlogin/sso/login?login_type=CorpApp&appid=%s&agentid=%s&redirect_uri=%s&state=%s",
+		p.cfg.ClientID, url.QueryEscape(p.cfg.ExtraString("agent_id")), redirect, url.QueryEscape(state))
 }
 
 func (p *WeComProvider) GetUserInfo(code string) (*UserInfo, error) {

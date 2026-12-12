@@ -1,6 +1,9 @@
 package providers
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Config 第三方登录渠道配置
 type Config struct {
@@ -124,6 +127,16 @@ var channels = []channel{
 	{meta("oauth2", "通用 OAuth2/OIDC", "social", "Client ID"), func(cfg Config) Provider {
 		return &OAuth2Provider{cfg: cfg, client: clientFor(cfg.UseProxy, cfg.Proxy)}
 	}},
+}
+
+// firstNonEmpty 返回第一个非空字符串（用于兼容不同版本的接口字段命名）
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v = strings.TrimSpace(v); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func meta(name, displayName, category, idLabel string) Meta {

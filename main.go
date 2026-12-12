@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"strings"
 
 	"OauthGo/config"
 	"OauthGo/database"
@@ -11,6 +12,10 @@ import (
 
 func main() {
 	config.Load()
+	if strings.TrimSpace(config.AppConfig.Host) == "" {
+		log.Println("[WARN] 未配置 HOST：第三方登录回调地址与 OIDC issuer 将回退为 http://localhost:8080，" +
+			"公网部署请设置 HOST（如 https://oauth.example.com），否则第三方登录回跳会失败")
+	}
 	database.Init()
 	services.InitSettings()
 	// 解析 JWT 签名密钥（环境变量优先，否则生成并持久化）
