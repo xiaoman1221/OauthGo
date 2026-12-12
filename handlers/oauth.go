@@ -147,9 +147,14 @@ func OAuthLogin(c *gin.Context) {
 	name := c.Param("provider")
 	// 主站登录只允许「已启用 且 应用于主站」的渠道：
 	// 否则管理员在主站关掉的渠道仍可通过直连 URL 登入控制台。
-	prov, ok := loadProviderForMainSite(name)
-	if !ok {
-		utils.Fail(c, http.StatusForbidden, "登录渠道不存在、未启用或未开放主站登录")
+	prov, reason := providerForMainSite(name)
+	if prov == nil {
+		if c.Request.Method == http.MethodGet {
+			// 浏览器直接访问：回到登录页给出可操作的原因，而不是把 JSON 留在地址栏
+			loginStartError(c, name, reason)
+			return
+		}
+		utils.Fail(c, http.StatusForbidden, reason)
 		return
 	}
 
@@ -230,8 +235,8 @@ func OAuthCallback(c *gin.Context) {
 		return
 	case services.StateKindLogin:
 		// 主站登录：从发起到回跳之间管理员可能已关闭该渠道的主站开关，这里再校验一次
-		if _, ok := loadProviderForMainSite(name); !ok {
-			loginErrorRedirect(c, name, "该登录渠道未开放主站登录或已被停用")
+		if _, reason := providerForMainSite(name); reason != "" {
+			loginErrorRedirect(c, name, reason)
 			return
 		}
 	default:
@@ -296,6 +301,23 @@ func OAuthCallback(c *gin.Context) {
 	})
 
 	c.Redirect(302, buildRedirectURL(baseHost()+"/oauth-callback", map[string]string{"code": loginCode}))
+}
+
+// loginStartError 发起主站第三方登录失败（渠道未启用/未开放主站等）：
+// 回到登录页展示原因，避免浏览器停留在接口地址上看到一段 JSON。
+func loginStartError(c *gin.Context, providerName, userMessage string) {
+	services.RecordAudit(services.AuditEntry{
+		Action:    "auth.oauth.login",
+		Result:    services.AuditResultFailed,
+		Resource:  "auth",
+		Method:    c.Request.Method,
+		Path:      c.Request.URL.Path,
+		IP:        c.ClientIP(),
+		UserAgent: c.Request.UserAgent(),
+		Status:    http.StatusFound,
+		Message:   providerName + ": " + userMessage,
+	})
+	c.Redirect(http.StatusFound, buildRedirectURL(baseHost()+"/login", map[string]string{"error": userMessage}))
 }
 
 // loginErrorRedirect 主站第三方登录失败时回到登录页并展示原因。
@@ -518,14 +540,31 @@ func callbackURL(name string) string {
 	return baseHost() + "/api/oauth/" + name + "/callback"
 }
 
-// loadProviderForMainSite 主站（控制台）登录专用：除启用外还要求 main_site = true。
-// 目标站点登录、账号绑定走的是 loadProvider，不受该开关影响。
-func loadProviderForMainSite(name string) (providers.Provider, bool) {
+// providerForMainSite 加载主站（控制台）登录渠道，并返回不可用时的具体原因。
+// 主站登录要求「渠道已启用」且「应用于主站登录」；目标站点登录、账号绑定走 loadProvider，
+// 不受 main_site 影响。
+func providerForMainSite(name string) (providers.Provider, string) {
 	var p models.Provider
-	if err := database.DB.Select("main_site").Where("name = ?", name).First(&p).Error; err != nil || !p.MainSite {
-		return nil, false
+	if err := database.DB.Where("name = ?", name).First(&p).Error; err != nil {
+		return nil, "登录渠道不存在：" + name
 	}
-	return loadProvider(name)
+	if !p.Enabled {
+		return nil, "登录渠道「" + p.DisplayName + "」已禁用，请先在「登录渠道」页面启用"
+	}
+	if !p.MainSite {
+		return nil, "登录渠道「" + p.DisplayName + "」未开启「应用于主站登录」，无法用于控制台登录"
+	}
+	prov, ok := loadProvider(name)
+	if !ok {
+		return nil, "登录渠道「" + p.DisplayName + "」配置不完整或不可用"
+	}
+	return prov, ""
+}
+
+// loadProviderForMainSite 主站登录渠道（仅判断是否可用）
+func loadProviderForMainSite(name string) (providers.Provider, bool) {
+	prov, _ := providerForMainSite(name)
+	return prov, prov != nil
 }
 
 // loadProvider 从数据库加载渠道配置并构建适配器

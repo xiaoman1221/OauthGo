@@ -4,12 +4,15 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
 	"OauthGo/database"
 	"OauthGo/models"
 	"OauthGo/utils"
+
+	"gorm.io/gorm"
 )
 
 // auditList 查询审计日志并返回列表
@@ -224,16 +227,38 @@ func TestRevokeAllCredentials(t *testing.T) {
 	}
 }
 
-// TestMainSiteLoginRestricted 未开放主站登录的渠道不能登入控制台
+// TestMainSiteLoginRestricted 未开放主站登录 / 已禁用的渠道不能登入控制台，
+// 且浏览器访问时应回登录页并给出可操作的原因（而不是停留在接口上看到 JSON）。
 func TestMainSiteLoginRestricted(t *testing.T) {
 	enableTestProviders()
-	database.DB.Model(&models.Provider{}).Where("name = ?", "gitee").
-		Updates(map[string]interface{}{"main_site": false})
-	defer database.DB.Model(&models.Provider{}).Where("name = ?", "gitee").
-		Updates(map[string]interface{}{"main_site": true})
+	provider := func() *gorm.DB {
+		return database.DB.Model(&models.Provider{}).Where("name = ?", "gitee")
+	}
+	defer provider().Updates(map[string]interface{}{"enabled": true, "main_site": true})
 
+	// 未开启「应用于主站登录」
+	provider().Updates(map[string]interface{}{"enabled": true, "main_site": false})
 	w, _ := doGet(t, "/api/oauth/gitee/login")
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("未开放主站登录应 403: %d", w.Code)
+	if w.Code != http.StatusFound {
+		t.Fatalf("未开放主站登录应 302 回登录页: %d", w.Code)
+	}
+	u, err := url.Parse(w.Header().Get("Location"))
+	if err != nil || u.Path != "/login" || !strings.Contains(u.Query().Get("error"), "应用于主站登录") {
+		t.Fatalf("应提示未开启「应用于主站登录」: %s", w.Header().Get("Location"))
+	}
+	// POST（小程序等 API 调用）仍返回 JSON 403
+	if code, _ := doPostJSON(t, "/api/oauth/gitee/login", `{"code":"x"}`); code != http.StatusForbidden {
+		t.Fatalf("POST 未开放主站登录应 403: %d", code)
+	}
+
+	// 渠道被禁用
+	provider().Updates(map[string]interface{}{"enabled": false, "main_site": true})
+	w2, _ := doGet(t, "/api/oauth/gitee/login")
+	if w2.Code != http.StatusFound {
+		t.Fatalf("渠道禁用应 302 回登录页: %d", w2.Code)
+	}
+	u2, err := url.Parse(w2.Header().Get("Location"))
+	if err != nil || !strings.Contains(u2.Query().Get("error"), "已禁用") {
+		t.Fatalf("应提示渠道已禁用: %s", w2.Header().Get("Location"))
 	}
 }
