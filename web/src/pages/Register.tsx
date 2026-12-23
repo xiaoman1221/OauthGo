@@ -102,7 +102,7 @@ export default function Register() {
   return (
     <AuthLayout>
       <div className="mb-10">
-        <h2 className="text-3xl font-light tracking-tighter">创建账号</h2>
+        <h2 className="text-2xl font-semibold tracking-tight">创建账号</h2>
         <p className="mt-2 text-sm text-muted-foreground">注册后即可创建应用并接入第三方登录</p>
       </div>
 

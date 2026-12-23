@@ -148,7 +148,7 @@ export default function Settings() {
           ))}
         </TabsList>
 
-        <div className="mt-6 max-w-2xl space-y-5">
+        <div className="mt-6 max-w-3xl space-y-5">
           <TabsContent value="site" className="mt-0 space-y-5">
             {groups.site?.map((item) => (
               <SettingRow key={item.key} label={item.description} hint={item.key}>
@@ -169,7 +169,7 @@ export default function Settings() {
               <Label>登录页背景</Label>
               <div className="flex flex-wrap items-end gap-3">
                 <Select value={bgMode} onValueChange={(v) => set('login_bg_mode', v)}>
-                  <SelectTrigger className="w-44">
+                  <SelectTrigger className="w-full sm:w-44">
                     <SelectValue placeholder="选择背景类型" />
                   </SelectTrigger>
                   <SelectContent>
@@ -183,7 +183,7 @@ export default function Settings() {
                     value={values.login_bg_image_url || ''}
                     onChange={(e) => set('login_bg_image_url', e.target.value)}
                     placeholder="图片 URL"
-                    className="w-64"
+                    className="w-full sm:w-64"
                   />
                 )}
                 {bgMode === 'color' && (
@@ -197,7 +197,7 @@ export default function Settings() {
                 {bgMode === 'bing' && <span className="text-sm text-muted-foreground">使用 Bing 每日一图作为登录页背景</span>}
               </div>
               <div
-                className="mt-3 flex h-20 w-60 items-center justify-center rounded-md border border-border"
+                className="mt-3 flex h-24 w-full max-w-sm items-center justify-center rounded-xl border border-border"
                 style={
                   bgMode === 'color'
                     ? { background: values.login_bg_color || '#1f4037' }
@@ -217,7 +217,7 @@ export default function Settings() {
                 <SettingRow key={item.key} label={item.description} hint={item.key}>
                   {item.key === 'avatar_source' ? (
                     <Select value={values[item.key] || 'auto'} onValueChange={(v) => set(item.key, v)}>
-                      <SelectTrigger className="w-72">
+                      <SelectTrigger className="w-full sm:w-72">
                         <SelectValue placeholder="选择头像来源" />
                       </SelectTrigger>
                       <SelectContent>
@@ -228,7 +228,7 @@ export default function Settings() {
                     </Select>
                   ) : item.key === 'sms_provider' ? (
                     <Select value={values[item.key] || 'none'} onValueChange={(v) => set(item.key, v)}>
-                      <SelectTrigger className="w-52">
+                      <SelectTrigger className="w-full sm:w-52">
                         <SelectValue placeholder="选择短信服务商" />
                       </SelectTrigger>
                       <SelectContent>
@@ -255,10 +255,10 @@ export default function Settings() {
               ))}
 
               {g === 'smtp' && (
-                <div className="flex items-end gap-2 border-t border-border pt-5">
-                  <div className="space-y-1.5">
+                <div className="flex flex-col gap-3 border-t border-border pt-5 sm:flex-row sm:items-end">
+                  <div className="w-full space-y-1.5 sm:w-auto">
                     <Label>发信测试</Label>
-                    <Input value={testEmail} onChange={(e) => setTestEmail(e.target.value)} placeholder="输入收件邮箱" className="w-72" />
+                    <Input value={testEmail} onChange={(e) => setTestEmail(e.target.value)} placeholder="输入收件邮箱" className="w-full sm:w-72" />
                   </div>
                   <Button variant="outline" disabled={testing} onClick={onTestSMTP}>
                     {testing ? '发送中…' : '发送测试邮件'}
@@ -266,10 +266,10 @@ export default function Settings() {
                 </div>
               )}
               {g === 'sms' && smsProvider !== 'none' && (
-                <div className="flex items-end gap-2 border-t border-border pt-5">
-                  <div className="space-y-1.5">
+                <div className="flex flex-col gap-3 border-t border-border pt-5 sm:flex-row sm:items-end">
+                  <div className="w-full space-y-1.5 sm:w-auto">
                     <Label>发送测试</Label>
-                    <Input value={testPhone} onChange={(e) => setTestPhone(e.target.value)} placeholder="输入收件手机号" className="w-72" />
+                    <Input value={testPhone} onChange={(e) => setTestPhone(e.target.value)} placeholder="输入收件手机号" className="w-full sm:w-72" />
                   </div>
                   <Button variant="outline" disabled={testing} onClick={onTestSMS}>
                     {testing ? '发送中…' : '发送测试短信'}
@@ -286,10 +286,10 @@ export default function Settings() {
 
 function SettingRow({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="grid gap-1.5">
+    <div className="grid gap-2 rounded-xl border border-border bg-card p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] sm:items-center sm:gap-6 sm:p-5">
       <Label>{label}</Label>
       {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      {hint && <p className="text-xs text-muted-foreground sm:col-span-2">{hint}</p>}
     </div>
   )
 }

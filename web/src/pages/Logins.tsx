@@ -123,7 +123,7 @@ export default function Logins() {
       />
 
       {/* 筛选栏 */}
-      <div className="mb-4 flex flex-wrap items-center gap-2">
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <div className="relative">
           <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -131,7 +131,7 @@ export default function Logins() {
             onChange={(e) => setKeyword(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && load(1)}
             placeholder="搜索用户名 / 昵称 / IP"
-            className="w-64 pl-8"
+            className="w-full pl-8 sm:w-64"
           />
         </div>
         <Select value={status} onValueChange={(v) => setStatus(v === 'all' ? '' : v)}>
@@ -155,7 +155,7 @@ export default function Logins() {
       </div>
 
       <div className="overflow-hidden rounded-md border border-border bg-card">
-        <Table>
+        <Table className="min-w-[900px]">
           <TableHeader>
             <TableRow>
               <TableHead className="w-10">
@@ -233,7 +233,7 @@ export default function Logins() {
       </div>
 
       {/* 分页 */}
-      <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
+      <div className="mt-4 flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
         <span>
           共 {total} 条记录
         </span>

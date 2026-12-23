@@ -298,23 +298,23 @@ export default function UserCenter() {
     <div>
       <PageHeader title="用户中心" description="管理个人资料、登录密码与第三方账号绑定。" />
 
-      <div className="grid grid-cols-1 gap-10 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-4 lg:gap-10">
         {/* 左侧导航 */}
         <aside className="lg:sticky lg:top-20 lg:self-start">
-          <div className="mb-6 flex items-center gap-3">
+          <div className="mb-4 flex items-center gap-3 lg:mb-6">
             <UserAvatar avatar={userInfo?.avatar} email={userInfo?.email} username={userInfo?.nickname || userInfo?.username} size="lg" />
             <div>
               <div className="font-medium">{userInfo?.nickname || userInfo?.username}</div>
               <div className="text-xs text-muted-foreground">{userInfo?.email || userInfo?.username}</div>
             </div>
           </div>
-          <nav className="flex gap-1 lg:flex-col">
+          <nav className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0 lg:pb-0">
             {TABS.map((t) => (
               <button
                 key={t.key}
                 onClick={() => setTab(t.key)}
                 className={cn(
-                  'rounded-md px-3 py-2 text-left text-sm transition-colors duration-150',
+                  'min-w-max rounded-lg px-3 py-2.5 text-left text-sm transition-colors duration-150 lg:min-w-0',
                   tab === t.key ? 'bg-accent font-medium text-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
                 )}
               >

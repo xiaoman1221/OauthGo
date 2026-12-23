@@ -70,7 +70,10 @@ func UpdateSettings(c *gin.Context) {
 		if value == "********" {
 			continue
 		}
-		services.SetSetting(item.Key, value)
+		if err := services.SetSetting(item.Key, value); err != nil {
+			utils.FailInternal(c, "保存设置失败")
+			return
+		}
 	}
 	utils.SuccessMsg(c, "保存成功")
 }

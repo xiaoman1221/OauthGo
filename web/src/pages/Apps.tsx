@@ -357,7 +357,7 @@ export default function Apps() {
       />
 
       <div className="overflow-hidden rounded-md border border-border bg-card">
-        <Table>
+        <Table className="min-w-[820px]">
           <TableHeader>
             <TableRow>
               <TableHead className="w-14">ID</TableHead>

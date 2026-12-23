@@ -72,7 +72,7 @@ export default function ForgotPassword() {
   return (
     <AuthLayout>
       <div className="mb-10">
-        <h2 className="text-3xl font-light tracking-tighter">找回密码</h2>
+        <h2 className="text-2xl font-semibold tracking-tight">找回密码</h2>
         <p className="mt-2 text-sm text-muted-foreground">通过注册邮箱或手机号验证码重置密码</p>
       </div>
 

@@ -545,7 +545,7 @@ func oauth2TokenByRefresh(c *gin.Context, app *models.App) {
 	}
 	// 预热 id_token 签名密钥：EnsureOAuthSigningKey 首次调用需要写系统设置，
 	// 若发生在下面的事务里，会和 SQLite 的写锁互相等待。
-	if strings.Contains(rt.Scope, "openid") {
+	if oauth2ScopeSet(rt.Scope)["openid"] {
 		if _, keyErr := services.EnsureOAuthSigningKey(); keyErr != nil {
 			log.Printf("[WARN] 初始化 OIDC 签名密钥失败: %v", keyErr)
 		}
@@ -619,7 +619,7 @@ func createOAuth2TokenResponse(db *gorm.DB, app *models.App, userID uint, scope,
 		resp["refresh_token"] = rt.Token
 	}
 	// id_token：scope 含 openid 时签发 RS256 JWT（失败不影响 access_token 的签发）
-	if strings.Contains(scope, "openid") {
+	if oauth2ScopeSet(scope)["openid"] {
 		idToken, err := signOAuthIDToken(db, app.AppID, userID, nonce)
 		if err != nil {
 			log.Printf("[WARN] 签发 id_token 失败: %v", err)

@@ -16,7 +16,7 @@ export function AuthLayout({ children }: { children: React.ReactNode }) {
         <ThemeToggle />
       </header>
       <main className="flex flex-1 items-center justify-center px-6 pb-24">
-        <div className="w-full max-w-sm animate-fade-in">{children}</div>
+        <div className="w-full max-w-sm animate-fade-in rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">{children}</div>
       </main>
     </div>
   )

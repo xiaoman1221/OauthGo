@@ -224,7 +224,7 @@ export default function SecurityCenter() {
 
         {(tab === 'events' || tab === 'logs') && (
           <TabsContent value={tab} className="mt-6 space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
               <div className="relative">
                 <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
@@ -232,7 +232,7 @@ export default function SecurityCenter() {
                   onChange={(e) => setKeyword(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && loadLogs(1)}
                   placeholder="搜索用户 / IP / 路径 / 原因"
-                  className="w-72 pl-8"
+                  className="w-full pl-8 sm:w-72"
                 />
               </div>
               <Select value={result || 'all'} onValueChange={(v) => setResult(v === 'all' ? '' : v)}>
@@ -247,7 +247,7 @@ export default function SecurityCenter() {
                   <SelectItem value="success">成功</SelectItem>
                 </SelectContent>
               </Select>
-              <Button variant="ghost" onClick={() => { setKeyword(''); setResult(''); loadLogs(1) }}>
+              <Button variant="ghost" className="self-start sm:ml-auto sm:self-auto" onClick={() => { setKeyword(''); setResult(''); loadLogs(1) }}>
                 重置
               </Button>
               {tab === 'events' && (
@@ -256,7 +256,7 @@ export default function SecurityCenter() {
             </div>
 
             <div className="overflow-hidden rounded-md border border-border bg-card">
-              <Table>
+                <Table className="min-w-[900px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-44">时间</TableHead>
@@ -306,7 +306,7 @@ export default function SecurityCenter() {
               </Table>
             </div>
 
-            <div className="flex items-center justify-between text-sm text-muted-foreground">
+            <div className="flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
               <span>共 {total} 条</span>
               <div className="flex items-center gap-1">
                 <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => loadLogs(page - 1)}>
@@ -324,7 +324,7 @@ export default function SecurityCenter() {
         {tab === 'bans' && (
           <TabsContent value="bans" className="mt-6 space-y-4">
             <div className="overflow-hidden rounded-md border border-border bg-card">
-              <Table>
+              <Table className="min-w-[700px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-24">类型</TableHead>
@@ -382,7 +382,7 @@ export default function SecurityCenter() {
               权限不足（403）的账号会自动进入重点监控；也可在用户管理中手动标记。
             </p>
             <div className="overflow-hidden rounded-md border border-border bg-card">
-              <Table>
+              <Table className="min-w-[700px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead>用户</TableHead>

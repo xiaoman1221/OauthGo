@@ -131,7 +131,7 @@ export default function Users() {
       />
 
       <div className="overflow-hidden rounded-md border border-border bg-card">
-        <Table>
+        <Table className="min-w-[680px]">
           <TableHeader>
             <TableRow>
               <TableHead className="w-14">ID</TableHead>
@@ -185,7 +185,7 @@ export default function Users() {
         </Table>
       </div>
 
-      <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
+      <div className="mt-4 flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
         <span>共 {total} 个用户</span>
         <div className="flex items-center gap-1">
           <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => load(page - 1)}>

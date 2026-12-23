@@ -1,11 +1,13 @@
 package services
 
 import (
+	"errors"
 	"strconv"
 	"sync"
 
 	"OauthGo/database"
 	"OauthGo/models"
+	"gorm.io/gorm"
 )
 
 // settingCache 系统设置缓存，全部设置持久化在数据库
@@ -83,21 +85,25 @@ func GetIntSetting(key string, defaultValue int) int {
 	return i
 }
 
-// SetSetting 写入设置并更新缓存；key 不在默认设置清单中时返回 false（不写入）。
-func SetSetting(key, value string) bool {
+// SetSetting 写入设置并在持久化成功后更新缓存。
+func SetSetting(key, value string) error {
 	if _, ok := models.DefaultSettingDefsMap()[key]; !ok {
-		return false
+		return errors.New("未知的设置项: " + key)
 	}
 
 	var setting models.Setting
-	if err := database.DB.Where("key = ?", key).First(&setting).Error; err != nil {
-		database.DB.Create(&models.Setting{Key: key, Value: value})
-	} else {
-		database.DB.Model(&setting).Update("value", value)
+	err := database.DB.Where("key = ?", key).First(&setting).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = database.DB.Create(&models.Setting{Key: key, Value: value}).Error
+	} else if err == nil {
+		err = database.DB.Model(&setting).Update("value", value).Error
+	}
+	if err != nil {
+		return err
 	}
 
 	settingCache.Lock()
 	settingCache.m[key] = value
 	settingCache.Unlock()
-	return true
+	return nil
 }

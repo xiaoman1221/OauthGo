@@ -18,10 +18,10 @@ export default function ProviderDocs() {
         description="各第三方登录渠道的申请步骤、回调配置与注意事项。配置完成后在「登录渠道」中填入凭据。"
       />
 
-      <div className="grid grid-cols-1 gap-10 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-4 lg:gap-10">
         {/* 渠道索引 */}
         <aside className="lg:sticky lg:top-20 lg:self-start">
-          <div className="flex flex-wrap gap-1 lg:flex-col">
+          <div className="flex max-h-40 flex-wrap gap-1 overflow-y-auto rounded-xl border border-border bg-card p-2 sm:max-h-48 lg:max-h-[calc(100vh-10rem)] lg:flex-col lg:flex-nowrap lg:overflow-y-auto lg:border-0 lg:bg-transparent lg:p-0">
             {channelListTyped.map((c) => (
               <button
                 key={c.name}

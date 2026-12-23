@@ -496,7 +496,10 @@ func bindProviderUser(providerName string, info *providers.UserInfo) (*models.Us
 	}
 
 	// 新用户：生成随机密码（无法通过密码登录），绑定渠道账号
-	password, _ := randomHex(16)
+	password, err := randomHex(16)
+	if err != nil {
+		return nil, fmt.Errorf("生成随机密码失败: %w", err)
+	}
 	hash, err := utils.HashPassword(password)
 	if err != nil {
 		return nil, err

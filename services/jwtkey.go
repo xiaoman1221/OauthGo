@@ -1,6 +1,7 @@
 package services
 
 import (
+	"fmt"
 	"log"
 	"strings"
 
@@ -18,16 +19,19 @@ const JWTSecretKeySetting = "jwt_secret_key"
 //     导致伪造 admin 令牌的风险。
 //
 // 依赖数据库与设置缓存，需在 database.Init / InitSettings 之后调用。
-func EnsureJWTKey() {
+func EnsureJWTKey() error {
 	if strings.TrimSpace(config.AppConfig.JWTKey) != "" {
-		return
+		return nil
 	}
 	if k := GetSetting(JWTSecretKeySetting, ""); k != "" {
 		config.AppConfig.JWTKey = k
-		return
+		return nil
 	}
 	k := utils.RandomString(64)
-	SetSetting(JWTSecretKeySetting, k)
+	if err := SetSetting(JWTSecretKeySetting, k); err != nil {
+		return fmt.Errorf("持久化 JWT 签名密钥失败: %w", err)
+	}
 	config.AppConfig.JWTKey = k
 	log.Println("[INFO] 未配置 JWT_KEY，已自动生成随机密钥并持久化到数据库（如需跨实例共享登录态请显式配置 JWT_KEY）")
+	return nil
 }

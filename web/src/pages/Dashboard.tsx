@@ -77,19 +77,19 @@ export default function Dashboard() {
         description={`欢迎回来，${userInfo?.nickname || userInfo?.username || ''}。这里是 OauthGo 的运行概览。`}
       />
 
-      {/* 指标区：无卡片、细线分隔、超大数字 */}
-      <section className="grid grid-cols-1 divide-y divide-border border-y border-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+      {/* 指标区 */}
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {stats.map((s) =>
           s.value === null ? (
-            <div key={s.label} className="px-1 py-6">
+            <div key={s.label} className="rounded-xl border border-border bg-card px-4 py-5 sm:px-5">
               <Skeleton className="h-9 w-20" />
               <div className="mt-2 h-4 w-16">
                 <Skeleton className="h-4 w-16" />
               </div>
             </div>
           ) : (
-            <Link key={s.label} to={s.to || '#'} className="group px-1 py-6 transition-colors duration-150 hover:bg-accent/40">
-              <div className="text-4xl font-light tracking-tighter text-foreground">{s.value}</div>
+            <Link key={s.label} to={s.to || '#'} className="group rounded-xl border border-border bg-card px-4 py-5 transition-colors duration-150 hover:bg-accent/40 sm:px-5">
+              <div className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">{s.value}</div>
               <div className="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground">
                 {s.label}
                 {s.to && <ArrowRight className="h-3.5 w-3.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100" />}
@@ -100,8 +100,8 @@ export default function Dashboard() {
       </section>
 
       {/* 非对称双栏分布 */}
-      <section className="mt-12 grid grid-cols-1 gap-12 lg:grid-cols-5">
-        <div className="lg:col-span-2">
+      <section className="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-5">
+        <div className="rounded-xl border border-border bg-card p-5 lg:col-span-2">
           <h3 className="text-sm font-medium uppercase tracking-wider text-muted-foreground">应用平台分布</h3>
           <div className="mt-5 space-y-3">
             {platformCounts.length === 0 && <p className="text-sm text-muted-foreground">暂无数据</p>}
@@ -120,7 +120,7 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <div className="lg:col-span-3">
+        <div className="rounded-xl border border-border bg-card p-5 lg:col-span-3">
           <h3 className="text-sm font-medium uppercase tracking-wider text-muted-foreground">最近登录状态分布</h3>
           <div className="mt-5 space-y-3">
             {loginStatusCounts.length === 0 && <p className="text-sm text-muted-foreground">暂无数据</p>}

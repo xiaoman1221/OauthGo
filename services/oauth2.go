@@ -86,7 +86,9 @@ func EnsureOAuthSigningKey() (*rsa.PrivateKey, error) {
 		return nil, err
 	}
 	pemStr := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
-	SetSetting(OAuthSigningKeySetting, pemStr)
+	if err := SetSetting(OAuthSigningKeySetting, pemStr); err != nil {
+		return nil, fmt.Errorf("持久化 OIDC 签名密钥失败: %w", err)
+	}
 	oauthKeyCache.key = key
 	return key, nil
 }

@@ -10,8 +10,16 @@ import (
 
 // RandomString 生成指定长度的随机十六进制字符串（长度为 n）
 func RandomString(n int) string {
+	if n <= 0 {
+		return ""
+	}
 	b := make([]byte, (n+1)/2)
-	_, _ = rand.Read(b)
+	if _, err := rand.Read(b); err != nil {
+		// RandomString is used for credentials and one-time tokens. Returning a
+		// partially initialized buffer would silently downgrade their security.
+		// Fail closed; callers in request handlers are covered by Gin recovery.
+		panic("crypto/rand failed: " + err.Error())
+	}
 	return hex.EncodeToString(b)[:n]
 }
 
