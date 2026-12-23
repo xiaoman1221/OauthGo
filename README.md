@@ -172,6 +172,11 @@ GET /connect.php?act=callback&appid={appid}&appkey={appkey}&type=gitee&code={cod
 2. **看安全中心的审计日志**：筛选动作 `auth.oauth.callback`，失败记录包含渠道名与具体原因（换取 token 失败、open_id 为空、用户被封禁等）。
 3. **用户取消授权**：渠道回跳会带 `error=access_denied`，系统会回到登录页并提示，不再停留在回调地址。
 4. **渠道配置**：企业微信仅支持企业自建应用（CorpApp）；飞书需在开发者后台配置重定向 URL 并开通通讯录相关权限（否则拿不到 open_id）。
+5. **CDN 回源 301/302 跟随**：如果站前有阿里云 CDN / DCDN / ESA 等并开启了「回源 301/302 跟随」，
+   节点会代替浏览器消费我们返回的 302（跳转渠道授权页），表现为地址栏一直停在
+   `/api/oauth/{渠道}/login`、页面却是渠道的登录页。请在 CDN 侧关闭该功能（或仅对静态资源开启）。
+   验证：`curl -sS -D - -o /dev/null https://你的域名/api/oauth/qq/login` 应返回 `HTTP/1.1 302`
+   且 `Location: https://graph.qq.com/...`。
 
 ### 通用 OAuth2/OIDC 登录渠道（作为客户端）
 
