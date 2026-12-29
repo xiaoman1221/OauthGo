@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
 
 // OauthGo 跨三端共享核心（Kotlin Multiplatform，零第三方依赖）
 //
@@ -36,9 +37,12 @@ kotlin {
         }
     }
 
+    // XCFramework DSL：注册合成任务 assembleXCFramework（iOS 工作流产出 OauthGoCore.xcframework 用）
+    val xcframework = XCFramework("OauthGoCore")
     listOf(iosArm64(), iosSimulatorArm64(), iosX64()).forEach { target ->
         target.binaries.framework {
             baseName = "OauthGoCore"
+            xcframework.add(this)
         }
     }
 

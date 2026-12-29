@@ -1,10 +1,8 @@
 name: SDK HarmonyOS
 
+# DevEco 命令行工具链与 CPF-KMP-CMP（Kotlin→鸿蒙）均需自托管 runner；
+# 托管 runner 上永远排队，故仅在配置好 runner 后手动触发（Actions 页 → Run workflow）。
 on:
-  push:
-    paths: ["sdk/core/**", "sdk/harmony/**", ".github/workflows/sdk-harmony.yml"]
-  pull_request:
-    paths: ["sdk/core/**", "sdk/harmony/**", ".github/workflows/sdk-harmony.yml"]
   workflow_dispatch:
 
 jobs:

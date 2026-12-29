@@ -16,14 +16,15 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      # 1) KMP 共享核心 → OauthGoCore.xcframework
+      # 1) KMP 共享核心 → OauthGoCore.xcframework（XCFramework DSL 注册的合成任务）
       - name: 构建共享核心 XCFramework
         working-directory: sdk/core
-        run: gradle --no-daemon assembleXCFramework
+        run: gradle --no-daemon assembleOauthGoCoreXCFramework
       # 2) 复制到 ios/ 目录（Package.swift 的 binaryTarget 指向）
       - name: 准备 XCFramework
         run: |
-          SRC=$(find sdk/core/build/outputs/XCFrameworks -maxdepth 2 -name 'OauthGoCore.xcframework' | head -n 1)
+          SRC=$(find sdk/core/build -maxdepth 5 -type d -name 'OauthGoCore.xcframework' | head -n 1)
+          if [ -z "$SRC" ]; then echo "OauthGoCore.xcframework not found"; exit 1; fi
           rm -rf sdk/ios/OauthGoCore.xcframework
           cp -R "$SRC" sdk/ios/OauthGoCore.xcframework
       # 3) Swift 薄壳编译（iOS Simulator 目标）

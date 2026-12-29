@@ -4,7 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../core"
 gradle assembleXCFramework
-SRC="$(find build/outputs/XCFrameworks -name 'OauthGoCore.xcframework' -maxdepth 2 | head -n 1)"
+SRC="$(find "$(pwd)/build" -maxdepth 5 -type d -name 'OauthGoCore.xcframework' | head -n 1)"
+if [ -z "$SRC" ]; then echo "未找到 OauthGoCore.xcframework（framework 链接仅在 macOS 上执行）" >&2; exit 1; fi
 DEST="$(dirname "$0")/OauthGoCore.xcframework"
 rm -rf "$DEST"
 cp -R "$SRC" "$DEST"
