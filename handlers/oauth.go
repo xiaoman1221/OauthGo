@@ -149,6 +149,11 @@ func OAuthLogin(c *gin.Context) {
 	prov, reason := providerForMainSite(name)
 	if prov == nil {
 		if c.Request.Method == http.MethodGet {
+			// 设备审批页发起：失败回审批页（而非 /login）展示原因
+			if c.Query("device") == "1" {
+				deviceOAuthErrorRedirect(c, name, services.NormalizeUserCode(c.Query("user_code")), reason)
+				return
+			}
 			// 浏览器直接访问：回到登录页给出可操作的原因，而不是把 JSON 留在地址栏
 			loginStartError(c, name, reason)
 			return
@@ -185,6 +190,17 @@ func OAuthLogin(c *gin.Context) {
 	}
 
 	state := services.NewLoginState()
+	// 设备码审批页的第三方登录：device=1 + user_code，登录成功建立会话后回审批页继续确认
+	if c.Query("device") == "1" {
+		userCode := services.NormalizeUserCode(c.Query("user_code"))
+		if _, err := services.FindPendingDeviceByUserCode(userCode); err != nil {
+			c.Redirect(http.StatusFound, buildRedirectURL(baseHost()+"/device", map[string]string{
+				"user_code": userCode, "error": "设备码无效或已过期，请重新在应用中发起登录",
+			}))
+			return
+		}
+		state = services.CreateDeviceLoginState(userCode)
+	}
 	authURL := prov.GetAuthURL(state)
 	if authURL == "" {
 		utils.FailBadRequest(c, "该渠道不支持网页跳转登录，请调用登录接口")
@@ -231,6 +247,9 @@ func OAuthCallback(c *gin.Context) {
 		return
 	case services.StateKindOAuth:
 		handleOAuthCallback(c, data.OAuth, name, code)
+		return
+	case services.StateKindDevice:
+		handleDeviceOAuthCallback(c, name, data.Device, code)
 		return
 	case services.StateKindLogin:
 		// 主站登录：从发起到回跳之间管理员可能已关闭该渠道的主站开关，这里再校验一次
@@ -302,10 +321,88 @@ func OAuthCallback(c *gin.Context) {
 	c.Redirect(302, buildRedirectURL(baseHost()+"/oauth-callback", map[string]string{"code": loginCode}))
 }
 
+// deviceOAuthErrorRedirect 设备审批页第三方登录失败：回审批页（而非 /login）展示原因。
+// 错误通过 error 参数显示在审批页顶部；user_code 已被 state 校验过，回显是安全的。
+func deviceOAuthErrorRedirect(c *gin.Context, providerName, userCode, userMessage string, details ...string) {
+	auditMessage := "device_oauth/" + providerName + ": " + userMessage
+	if len(details) > 0 && details[0] != "" {
+		auditMessage += " | " + details[0]
+	}
+	services.RecordAudit(services.AuditEntry{
+		Action:    "device.oauth.callback",
+		Result:    services.AuditResultFailed,
+		Resource:  "device",
+		Method:    c.Request.Method,
+		Path:      c.Request.URL.Path,
+		IP:        c.ClientIP(),
+		UserAgent: c.Request.UserAgent(),
+		Status:    http.StatusFound,
+		Message:   auditMessage,
+	})
+	c.Redirect(http.StatusFound, buildRedirectURL(baseHost()+"/device", map[string]string{
+		"user_code": userCode, "error": userMessage,
+	}))
+}
+
+// handleDeviceOAuthCallback 设备码审批页的第三方登录回调：
+// 获取第三方用户信息 → finishLogin 建立本地账号 → establishSession 下发会话 Cookie → 回审批页继续确认。
+// 与主站登录（签发一次性 code 交前端换 JWT）不同，审批页是服务端渲染页面，直接用会话 Cookie。
+func handleDeviceOAuthCallback(c *gin.Context, providerName string, session services.DeviceSession, providerCode string) {
+	userCode := services.NormalizeUserCode(session.UserCode)
+
+	// 回调渠道必须与发起渠道一致；发起时已校验 main_site 开关，回调时再校验一次（期间可能被关闭）
+	if _, reason := providerForMainSite(providerName); reason != "" {
+		deviceOAuthErrorRedirect(c, providerName, userCode, reason)
+		return
+	}
+	if errCode := c.Request.FormValue("error"); errCode != "" {
+		desc := c.Request.FormValue("error_description")
+		if desc == "" {
+			desc = errCode
+		}
+		deviceOAuthErrorRedirect(c, providerName, userCode, "第三方授权未完成："+desc)
+		return
+	}
+	if providerCode == "" {
+		deviceOAuthErrorRedirect(c, providerName, userCode, "未获取到授权码，请重新登录")
+		return
+	}
+	prov, ok := loadProvider(providerName)
+	if !ok {
+		deviceOAuthErrorRedirect(c, providerName, userCode, "登录渠道不存在或未启用")
+		return
+	}
+	info, err := prov.GetUserInfo(providerCode)
+	if err != nil {
+		deviceOAuthErrorRedirect(c, providerName, userCode, "获取第三方用户信息失败，请检查渠道配置", err.Error())
+		return
+	}
+	user, err := finishLogin(c, providerName, info)
+	if err != nil {
+		deviceOAuthErrorRedirect(c, providerName, userCode, err.Error())
+		return
+	}
+
+	establishSession(c, user.ID)
+	services.RecordAudit(services.AuditEntry{
+		UserID:    user.ID,
+		Username:  user.Username,
+		Action:    "device.oauth.callback",
+		Result:    services.AuditResultSuccess,
+		Resource:  "device",
+		Method:    c.Request.Method,
+		Path:      c.Request.URL.Path,
+		IP:        c.ClientIP(),
+		UserAgent: c.Request.UserAgent(),
+		Status:    http.StatusFound,
+		Message:   "渠道: " + providerName + "，设备码: " + userCode,
+	})
+	c.Redirect(http.StatusFound, buildRedirectURL(baseHost()+"/device", map[string]string{"user_code": userCode}))
+}
+
 // loginStartError 发起主站第三方登录失败（渠道未启用/未开放主站等）：
 // 回到登录页展示原因，避免浏览器停留在接口地址上看到一段 JSON。
-func loginStartError(c *gin.Context, providerName, userMessage string) {
-	services.RecordAudit(services.AuditEntry{
+func loginStartError(c *gin.Context, providerName, userMessage string) {	services.RecordAudit(services.AuditEntry{
 		Action:    "auth.oauth.login",
 		Result:    services.AuditResultFailed,
 		Resource:  "auth",

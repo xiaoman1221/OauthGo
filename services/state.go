@@ -22,6 +22,8 @@ const (
 	StateKindOAuth StateKind = "oauth"
 	// StateKindLogin 主站（控制台）第三方登录，无需额外载荷
 	StateKindLogin StateKind = "login"
+	// StateKindDevice 设备码审批页第三方登录：登录成功建立会话 Cookie 后回审批页继续确认
+	StateKindDevice StateKind = "device"
 )
 
 const (
@@ -33,10 +35,16 @@ const (
 
 // StateData 一次跨跳转的登录上下文。按 Kind 只使用对应字段。
 type StateData struct {
-	Kind  StateKind
-	App   AppSession
-	Bind  BindSession
-	OAuth OAuthCtx
+	Kind   StateKind
+	App    AppSession
+	Bind   BindSession
+	OAuth  OAuthCtx
+	Device DeviceSession
+}
+
+// DeviceSession 设备码审批登录上下文：回调成功后回审批页继续确认该设备码。
+type DeviceSession struct {
+	UserCode string
 }
 
 var stateStore = NewExpiringStore[StateData](stateTTL, stateStoreMaxSize)
@@ -59,6 +67,12 @@ func TakeState(id string) (StateData, bool) {
 // NewLoginState 为主站第三方登录生成 state（回调时无需额外上下文）。
 func NewLoginState() string {
 	return putState(StateData{Kind: StateKindLogin})
+}
+
+// CreateDeviceLoginState 为设备码审批页的第三方登录生成 state。
+// 回调成功后建立会话并 302 回 /device?user_code=xxx 继续审批。
+func CreateDeviceLoginState(userCode string) string {
+	return putState(StateData{Kind: StateKindDevice, Device: DeviceSession{UserCode: userCode}})
 }
 
 // CreateAppSession 创建目标站点登录会话并返回 state。

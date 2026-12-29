@@ -3,6 +3,7 @@ package handlers
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -161,6 +162,10 @@ func DevicePage(c *gin.Context) {
 	} else {
 		state = "input"
 	}
+	// 第三方登录失败 / 账密登录失败会以 error 参数回到本页，展示可读原因
+	if errMsg := strings.TrimSpace(c.Query("error")); errMsg != "" && state != "invalid" {
+		msg = errMsg
+	}
 	c.Header("Content-Type", "text/html; charset=utf-8")
 	c.String(http.StatusOK, devicePageHTML(userCode, appName, displayName, state, msg, showConfirm))
 }
@@ -175,10 +180,17 @@ func devicePageHTML(userCode, appName, displayName, state, msg string, showConfi
 	b.WriteString(".card{background:#fff;border:1px solid #e4e4e7;border-radius:12px;padding:28px;width:100%;max-width:420px;box-shadow:0 10px 30px rgba(0,0,0,.06)}")
 	b.WriteString("h1{font-size:18px;margin:0 0 4px}h2{font-size:13px;color:#71717a;font-weight:600;margin:22px 0 8px;text-transform:uppercase;letter-spacing:.05em}")
 	b.WriteString(".sub{color:#71717a;font-size:13px;margin:0 0 18px}.code{font-size:24px;letter-spacing:2px;font-weight:600;font-family:ui-monospace,monospace}")
-	b.WriteString("input{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid #d4d4d8;border-radius:8px;font-size:14px;margin-bottom:8px;text-transform:uppercase}")
+	// 仅设备码输入框大写显示（配合服务端 NormalizeUserCode 规整），
+	// 用户名 / 密码等账号输入框保持原样，避免视觉上「把输入的字符全转大写」误导用户。
+	b.WriteString("input{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid #d4d4d8;border-radius:8px;font-size:14px;margin-bottom:8px}")
+	b.WriteString("#user_code{text-transform:uppercase}")
 	b.WriteString("button{width:100%;padding:10px 14px;border:none;border-radius:8px;background:#18181b;color:#fff;font-size:14px;cursor:pointer}")
 	b.WriteString("button.ghost{background:#fff;color:#18181b;border:1px solid #e4e4e7;margin-top:6px}button:disabled{opacity:.5;cursor:not-allowed}")
 	b.WriteString(".ok{color:#059669}.err{color:#dc2626;font-size:13px;margin-top:8px}.hint{color:#a1a1aa;font-size:12px;margin-top:14px;line-height:1.7}")
+	b.WriteString(".oauths{display:flex;flex-direction:column;gap:8px;margin-top:10px}")
+	b.WriteString("a.oauth{display:block;padding:10px 14px;border:1px solid #e4e4e7;border-radius:8px;background:#fff;color:#18181b;font-size:14px;text-align:center;text-decoration:none}")
+	b.WriteString("a.oauth:hover{border-color:#a1a1aa}")
+	b.WriteString(".divider{display:flex;align-items:center;gap:12px;margin:18px 0 4px;color:#a1a1aa;font-size:12px}.divider::before,.divider::after{content:\"\";flex:1;height:1px;background:#e4e4e7}")
 	b.WriteString("</style></head><body><div class=\"card\"><h1>设备登录确认</h1>")
 	b.WriteString("<p class=\"sub\">在桌面 / 移动应用中发起的登录请求正在等待你的确认。</p>")
 
@@ -190,7 +202,20 @@ func devicePageHTML(userCode, appName, displayName, state, msg string, showConfi
 		deviceInputForm(&b)
 	case state == "need_login":
 		b.WriteString("<p class=\"code\">" + htmlEscape(userCode) + "</p>")
+		if msg != "" {
+			b.WriteString("<p class=\"err\">" + htmlEscape(msg) + "</p>")
+		}
 		b.WriteString("<p class=\"sub\">请先登录 OauthGo 账号，再确认该设备的登录请求。</p>")
+		// 第三方登录：使用主站已开通渠道，登录成功后自动回到本页继续确认
+		if ps := deviceOAuthProviders(); len(ps) > 0 {
+			b.WriteString("<div class=\"oauths\">")
+			for _, p := range ps {
+				href := "/api/oauth/" + url.PathEscape(p.Name) + "/login?device=1&user_code=" + url.QueryEscape(userCode)
+				b.WriteString("<a class=\"oauth\" href=\"" + htmlEscape(href) + "\">使用 " + htmlEscape(p.DisplayName) + " 登录</a>")
+			}
+			b.WriteString("</div>")
+			b.WriteString("<div class=\"divider\">或使用账号密码</div>")
+		}
 		b.WriteString("<form method=\"post\" action=\"/device/login\">")
 		b.WriteString("<input type=\"hidden\" name=\"user_code\" value=\"" + htmlEscape(userCode) + "\">")
 		b.WriteString("<input name=\"username\" autocomplete=\"username\" placeholder=\"用户名 / 邮箱 / 手机号\" required>")
@@ -199,6 +224,9 @@ func devicePageHTML(userCode, appName, displayName, state, msg string, showConfi
 		b.WriteString("</form>")
 	case showConfirm:
 		b.WriteString("<h2>当前登录</h2><p class=\"sub\"><b>" + htmlEscape(displayName) + "</b></p>")
+		if msg != "" {
+			b.WriteString("<p class=\"err\">" + htmlEscape(msg) + "</p>")
+		}
 		b.WriteString("<h2>待确认设备</h2><p class=\"code\">" + htmlEscape(userCode) + "</p>")
 		b.WriteString("<p class=\"sub\">应用 <strong>" + htmlEscape(appName) + "</strong> 请求获取您的登录身份。</p>")
 		b.WriteString("<form method=\"post\" action=\"/device/confirm\" style=\"margin-top:16px\">")
@@ -210,6 +238,27 @@ func devicePageHTML(userCode, appName, displayName, state, msg string, showConfi
 	}
 	b.WriteString("</div></body></html>")
 	return b.String()
+}
+
+// deviceOAuthProviders 列出可用于设备审批页登录的第三方渠道：
+// 已启用、应用于主站登录、支持网页跳转（纯小程序等无跳转渠道排除）。
+func deviceOAuthProviders() []models.Provider {
+	var ps []models.Provider
+	if err := database.DB.Where("enabled = ? AND main_site = ?", true, true).Order("sort").Find(&ps).Error; err != nil {
+		return nil
+	}
+	out := make([]models.Provider, 0, len(ps))
+	for _, p := range ps {
+		prov, ok := loadProvider(p.Name)
+		if !ok {
+			continue
+		}
+		if prov.GetAuthURL("state") == "" {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 func deviceInputForm(b *strings.Builder) {

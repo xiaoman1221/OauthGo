@@ -295,3 +295,64 @@ func TestDeviceAuthorizeRejects(t *testing.T) {
 	}
 }
 
+// TestDevicePageOAuthSection 设备审批页未登录态应展示第三方登录入口，
+// 且账号密码输入框不得被全局大写样式影响（仅设备码输入框大写展示）。
+func TestDevicePageOAuthSection(t *testing.T) {
+	database.DB.Model(&models.Provider{}).Where("name = ?", "gitee").Updates(map[string]interface{}{
+		"enabled": true, "main_site": true,
+	})
+	app := seedDeviceApp(t)
+	dc := newDeviceCode(t, &app, "")
+
+	w := httptest.NewRecorder()
+	testEngine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/device?user_code="+dc.UserCode, nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("审批页应 200: %d", w.Code)
+	}
+	html := w.Body.String()
+
+	// 第三方登录入口（HTML 属性中 & 转义为 &amp;）
+	if !strings.Contains(html, "/api/oauth/gitee/login?device=1&amp;user_code=") {
+		t.Fatalf("缺少第三方登录入口链接: %s", html)
+	}
+	// 账号密码输入框存在
+	if !strings.Contains(html, `name="username"`) || !strings.Contains(html, `type="password"`) {
+		t.Fatalf("未登录态应包含账号密码输入框")
+	}
+	// 全局 input 样式不得携带 uppercase（只允许 #user_code 专属规则）
+	if i := strings.Index(html, "input{"); i >= 0 && strings.Contains(html[i:], "text-transform:uppercase") {
+		// 检查全局 input 规则块内是否有 uppercase（规则块到 } 截断）
+		block := html[i:]
+		if j := strings.Index(block, "}"); j >= 0 && strings.Contains(block[:j], "text-transform:uppercase") {
+			t.Fatalf("input 全局样式不应包含 text-transform:uppercase: %s", block[:j])
+		}
+	}
+	if !strings.Contains(html, "#user_code{text-transform:uppercase}") {
+		t.Fatalf("#user_code 应保留大写展示样式")
+	}
+}
+
+// TestDeviceOAuthLoginInvalidUserCode 无效设备码发起第三方登录应回审批页并提示。
+func TestDeviceOAuthLoginInvalidUserCode(t *testing.T) {
+	database.DB.Model(&models.Provider{}).Where("name = ?", "gitee").Updates(map[string]interface{}{
+		"enabled": true, "main_site": true,
+	})
+	w := httptest.NewRecorder()
+	testEngine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/oauth/gitee/login?device=1&user_code=ZZZZ-ZZZZ", nil))
+	if w.Code != http.StatusFound {
+		t.Fatalf("应 302 回审批页: %d %s", w.Code, w.Body.String())
+	}
+	loc := w.Header().Get("Location")
+	if !strings.Contains(loc, "/device") || !strings.Contains(loc, "error=") {
+		t.Fatalf("应回 /device 并携带 error 参数: %s", loc)
+	}
+
+	// 审批页渲染错误信息
+	w2 := httptest.NewRecorder()
+	u, _ := url.Parse(loc)
+	testEngine.ServeHTTP(w2, httptest.NewRequest(http.MethodGet, u.Path+"?"+u.RawQuery, nil))
+	if !strings.Contains(w2.Body.String(), "设备码无效") {
+		t.Fatalf("审批页应展示设备码错误提示: %s", w2.Body.String())
+	}
+}
+
