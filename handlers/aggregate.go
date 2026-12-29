@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"net/url"
 
 	"OauthGo/models"
 	"OauthGo/services"
@@ -74,6 +75,17 @@ func buildLoginURL(app *models.App, typeName, redirectURI string) (string, strin
 	return authURL, ""
 }
 
+// appLoginSelectionURL 创建未指定渠道的登录会话并返回登录方式选择页地址。
+// 页面按应用勾选的登录类型（types）展示可用第三方渠道，并始终提供账号密码登录兜底。
+func appLoginSelectionURL(app *models.App, typeName, redirectURI string) string {
+	// 选择页入口同样执行回跳白名单校验，防止篡改 redirect_uri 造成开放跳转
+	if !services.ValidAppRedirect(app, redirectURI) {
+		return ""
+	}
+	state := services.CreateAppSession(app.AppID, "", typeName, redirectURI)
+	return baseHost() + "/app-login?session=" + url.QueryEscape(state)
+}
+
 // rainbowParam 读取请求参数：优先 URL 查询参数，兼容 POST 表单提交
 // （彩虹官方客户端可能以 POST 方式携带查询串或表单参数）
 func rainbowParam(c *gin.Context, key string) string {
@@ -99,9 +111,23 @@ func RainbowConnect(c *gin.Context) {
 			rainbowResponse(c, 1, errMsg, "", nil)
 			return
 		}
+		// 未指定 type（或显式 all）：返回登录方式选择页（按应用勾选渠道展示，账号密码兜底）
+		if typeName == "" || typeName == "all" {
+			if pageURL := appLoginSelectionURL(app, typeName, rainbowParam(c, "redirect_uri")); pageURL != "" {
+				rainbowResponse(c, 0, "succ", typeName, gin.H{"url": pageURL, "qrcode": "", "ui": "select"})
+			} else {
+				rainbowResponse(c, 1, "回跳地址不在允许范围内", typeName, nil)
+			}
+			return
+		}
 		authURL, errMsg := buildLoginURL(app, typeName, rainbowParam(c, "redirect_uri"))
 		if authURL == "" {
-			rainbowResponse(c, 1, errMsg, typeName, nil)
+			// 渠道不可用时附选择页地址（fallback_url），接入方可引导用户改用账号密码登录兜底
+			data := gin.H{}
+			if pageURL := appLoginSelectionURL(app, typeName, rainbowParam(c, "redirect_uri")); pageURL != "" {
+				data["fallback_url"] = pageURL
+			}
+			rainbowResponse(c, 1, errMsg, typeName, data)
 			return
 		}
 		rainbowResponse(c, 0, "succ", typeName, gin.H{"url": authURL, "qrcode": ""})
@@ -192,6 +218,8 @@ func restParams(c *gin.Context) map[string]string {
 
 // RESTLogin REST 风格登录接口
 // POST /api/v1/oauth/login  body: {appid, appkey, type, redirect_uri}
+// type 为空（或 all）时返回登录方式选择页（按应用勾选渠道展示 + 账号密码兜底）；
+// type 指定渠道不可用时响应附带 fallback_url（选择页地址）供接入方引导兜底。
 func RESTLogin(c *gin.Context) {
 	params := restParams(c)
 	appID := params["appid"]
@@ -204,9 +232,21 @@ func RESTLogin(c *gin.Context) {
 		restFail(c, 1, errMsg)
 		return
 	}
+	if typeName == "" || typeName == "all" {
+		if pageURL := appLoginSelectionURL(app, typeName, redirectURI); pageURL != "" {
+			restOK(c, gin.H{"url": pageURL, "type": typeName, "ui": "select"})
+		} else {
+			restFail(c, 1, "回跳地址不在允许范围内")
+		}
+		return
+	}
 	authURL, errMsg := buildLoginURL(app, typeName, redirectURI)
 	if authURL == "" {
-		restFail(c, 1, errMsg)
+		data := gin.H{"message": errMsg}
+		if pageURL := appLoginSelectionURL(app, typeName, redirectURI); pageURL != "" {
+			data["fallback_url"] = pageURL
+		}
+		c.JSON(http.StatusOK, gin.H{"code": 1, "message": errMsg, "data": data})
 		return
 	}
 	restOK(c, gin.H{"url": authURL, "type": typeName})

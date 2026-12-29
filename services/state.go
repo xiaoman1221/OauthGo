@@ -64,6 +64,19 @@ func TakeState(id string) (StateData, bool) {
 	return stateStore.Take(id)
 }
 
+// GetAppSession 非消费读取目标站点登录会话（选择页可反复刷新 / 重试）。
+// 只有 Kind 为 App 的会话有效。
+func GetAppSession(id string) (AppSession, bool) {
+	if id == "" {
+		return AppSession{}, false
+	}
+	data, ok := stateStore.Get(id)
+	if !ok || data.Kind != StateKindApp {
+		return AppSession{}, false
+	}
+	return data.App, true
+}
+
 // NewLoginState 为主站第三方登录生成 state（回调时无需额外上下文）。
 func NewLoginState() string {
 	return putState(StateData{Kind: StateKindLogin})

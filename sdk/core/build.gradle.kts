@@ -17,7 +17,7 @@ plugins {
 }
 
 group = "com.manjiuqi.oauthgo"
-version = "1.8.1"
+version = "1.8.2"
 
 kotlin {
     // 本地/CI 回归测试目标（不发布）

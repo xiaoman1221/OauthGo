@@ -567,7 +567,7 @@ paths:
                       data:
                         type: object
                         properties:
-                          version: { type: string, example: "1.8.1" }
+                          version: { type: string, example: "1.8.2" }
                           group: { type: string, example: com.manjiuqi.oauthgo }
                           repo: { type: string, example: https://m2.1v.fit/releases }
                           platforms:
@@ -578,7 +578,7 @@ paths:
                                 properties:
                                   label: { type: string }
                                   package_name: { type: string, example: com.manjiuqi.oauthgo.sdk }
-                                  maven: { type: string, example: com.manjiuqi.oauthgo:core-android:1.8.1 }
+                                  maven: { type: string, example: com.manjiuqi.oauthgo:core-android:1.8.2 }
                                   gradle_line: { type: string }
                                   download_url: { type: string, format: uri }
                               ios:
@@ -599,16 +599,16 @@ paths:
                     code: 0
                     message: success
                     data:
-                      version: "1.8.1"
+                      version: "1.8.2"
                       group: com.manjiuqi.oauthgo
                       repo: https://m2.1v.fit/releases
                       platforms:
                         android:
                           label: Android（AAR，Kotlin Multiplatform 共享核心 + 平台壳层）
                           package_name: com.manjiuqi.oauthgo.sdk
-                          maven: com.manjiuqi.oauthgo:core-android:1.8.1
-                          gradle_line: implementation("com.manjiuqi.oauthgo:core-android:1.8.1")
-                          download_url: https://m2.1v.fit/releases/com/manjiuqi/oauthgo/core-android/1.8.1/core-android-1.8.1.aar
+                          maven: com.manjiuqi.oauthgo:core-android:1.8.2
+                          gradle_line: implementation("com.manjiuqi.oauthgo:core-android:1.8.2")
+                          download_url: https://m2.1v.fit/releases/com/manjiuqi/oauthgo/core-android/1.8.2/core-android-1.8.2.aar
                         ios:
                           label: iOS（Swift Package，KMP 共享核心 xcframework + 平台壳层）
                           package_name: OauthGoSDK
@@ -617,7 +617,7 @@ paths:
                         harmonyos:
                           label: HarmonyOS（HAR，KMP 共享核心互操作包 + ArkTS 壳层）
                           package_name: "@manjiuqi/oauthgo-sdk"
-                          ohpm_line: ohpm install @manjiuqi/oauthgo-sdk@1.8.1
+                          ohpm_line: ohpm install @manjiuqi/oauthgo-sdk@1.8.2
   /authorize:
     get:
       tags:

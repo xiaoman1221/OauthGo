@@ -57,6 +57,12 @@ func Setup() *gin.Engine {
 		api.GET("/connect.php", handlers.RainbowConnect)
 		api.POST("/connect.php", handlers.RainbowConnect)
 
+		// 目标站点登录方式选择页（彩虹 / REST 协议 act=login 未指定 type 时返回该页地址；
+		// 按 App 勾选渠道展示第三方登录入口，并始终提供平台账号密码登录兜底）
+		r.GET("/app-login", handlers.AppLoginPage)
+		r.GET("/app-login/go", handlers.AppLoginRedirect)
+		r.POST("/app-login/password", handlers.AppLoginPassword)
+
 		// 标准 OAuth2 / OIDC 授权服务器接口（authorization code flow）
 		oauth2 := api.Group("/oauth2")
 		{
@@ -322,7 +328,7 @@ func serveFrontend(r *gin.Engine) {
 }
 
 // reservedBackendPrefixes 后端接口路径前缀（含子路径）
-var reservedBackendPrefixes = []string{"/api", "/oauth2", "/.well-known", "/connect.php", "/device"}
+var reservedBackendPrefixes = []string{"/api", "/oauth2", "/.well-known", "/connect.php", "/device", "/app-login"}
 
 // reservedBackendPaths OAuth2 端点的精确路径（方法未注册时同样不能回退前端页面）
 var reservedBackendPaths = map[string]struct{}{

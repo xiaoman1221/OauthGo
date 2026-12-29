@@ -1,19 +1,25 @@
 # OauthGo
 
+[![Release CI](https://img.shields.io/github/actions/workflow/status/xiaoman1221/OauthGo/release.yml?label=Release&logo=github)](https://github.com/xiaoman1221/OauthGo/actions/workflows/release.yml)
+[![Latest Release](https://img.shields.io/github/v/tag/xiaoman1221/OauthGo?label=Release&color=blue)](https://github.com/xiaoman1221/OauthGo/releases)
+[![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go)](https://go.dev)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 使用 Go 编写的第三方登录聚合平台（兼容彩虹聚合登录），同时可作为标准 **OAuth2 / OIDC 授权服务器**与 **IDP / CAS**，为下游站点提供统一登录与单点授权。
 
 ## 功能特性
 
-- **三种接入协议** - 彩虹聚合登录兼容（`/connect.php`）、自研 REST 接口（MD5 签名）、标准 OAuth2/OIDC 授权服务器（authorization code + PKCE + RS256 id_token + Discovery/JWKS + revoke/introspect）
-- **三端同源 SDK** - Kotlin Multiplatform 共享核心（`com.manjiuqi.oauthgo:core`，已发布 Maven 仓库 https://m2.1v.fit/releases）+ iOS / Android / HarmonyOS 平台壳层，OAuth2+PKCE / REST 签名 / 设备码三种模式一套代码三端通用；应用管理处提供 SDK 下载卡片
-- **20 个登录渠道** - QQ、微信、支付宝、微博、百度、抖音、钉钉、企业微信、飞书、Gitee、GitHub、Google、Microsoft、Apple、Discord、Facebook、LinkedIn 等；另含「通用 OAuth2/OIDC」渠道（Discovery / 手动端点 / claims 映射），可接入任意外部身份源
-- **平台账号授权（IDP / CAS）** - OAuth2 授权页支持使用平台账号（密码或 Passkey）直接授权，实现单点登录
-- **Passkey / WebAuthn** - 无密码登录与通行密钥管理（登录页直登、用户中心注册/删除）
-- **应用管理** - AppID/AppKey 自动生成；rainbow / rest / oauth2 / compat 四种模式；渠道白名单、回调域名白名单（区分子域名）、OAuth2 精确回调白名单、refresh_token 签发开关；普通用户应用配额
-- **用户系统** - 注册（可邮箱验证）、用户名/邮箱/手机号登录、验证码找回密码、管理员/普通用户角色、用户中心（资料/改密/第三方绑定）
-- **登录记录** - 分页查询、批量删除、CSV 导出（防公式注入），普通用户仅可见自己应用的记录
-- **系统设置** - SMTP 邮件与阿里云/腾讯云/短信宝验证码、邮件模板、SOCKS5 代理（境外渠道）、头像源（QQ / Gravatar 镜像）、登录页背景等
-- **安全中心** - 操作审计与安全事件（越权、限流、签名/密钥校验失败、封禁拦截）、按客户端 IP / 用户封禁、权限不足自动重点监控、一键吊销全部登录凭证；审计详情包含操作人、时间、IP、访问方式、脱敏后的请求参数与 UA
+- **接入协议** - 彩虹兼容 / REST 签名 / OAuth2-OIDC（PKCE + Discovery）
+- **多端 SDK** - KMP 共享核心，一套代码三端通用
+- **登录渠道** - 20 个第三方渠道 + 通用 OAuth2/OIDC 外部身份源
+- **IDP / CAS** - 平台账号密码或 Passkey 直接授权
+- **Passkey** - 无密码登录与通行密钥管理
+- **应用管理** - 四种接入模式、回调白名单、多平台支持
+- **用户系统** - 注册登录、改密找回、第三方绑定
+- **登录记录** - 分页查询、CSV 导出
+- **系统设置** - SMTP / SMS 验证码、SOCKS5 代理
+- **安全中心** - 操作审计、IP/用户封禁、一键吊销凭证
+- **登录兜底** - 未指定 type 返回方式选择页，账号密码始终可用
 
 ## 技术栈
 
@@ -127,7 +133,7 @@ make                   # 一键构建前端 + 后端（等价于 bash build.sh�
 | iOS / Android / HarmonyOS | 自定义 scheme 回跳（应用登记 scheme，服务端 302 到 `scheme://oauth/callback?...` 唤起 App） | REST / OAuth2-OIDC（scheme 回跳强制 PKCE） |
 | PC | 设备码（浏览器输 `user_code` 或点 `verification_uri_complete`）为主；登记 scheme 后也支持 scheme 唤起 | OAuth2-OIDC（设备码 grant）/ REST |
 
-多端 SDK 采用 **Kotlin Multiplatform 共享核心** 架构：协议编排（签名 / PKCE / JSON / 设备码状态机）全部在共享核心 `com.manjiuqi.oauthgo:core`（v1.8.1 起发布至 Maven 仓库 https://m2.1v.fit/releases，`core` / `core-android` / `core-iosarm64` 等 artifact），iOS（Swift Package）、Android（Gradle 库）、HarmonyOS（HAR）为各平台薄壳层（浏览器会话 / HTTP 传输 / 安全随机数 / 线程模型）。应用管理页提供「多端接入 SDK」下载卡片；接入文档见「服务文档 → SDK 接入」。移动端推荐 OAuth2 + PKCE 公共客户端（免密、无内嵌 AppKey）；REST 签名模式作为兼容路径。
+多端 SDK 采用 **Kotlin Multiplatform 共享核心** 架构：协议编排（签名 / PKCE / JSON / 设备码状态机）全部在共享核心 `com.manjiuqi.oauthgo:core`（v1.8.2 起发布至 Maven 仓库 https://m2.1v.fit/releases，`core` / `core-android` / `core-iosarm64` 等 artifact），iOS（Swift Package）、Android（Gradle 库）、HarmonyOS（HAR）为各平台薄壳层（浏览器会话 / HTTP 传输 / 安全随机数 / 线程模型）。应用管理页提供「多端接入 SDK」下载卡片；接入文档见「服务文档 → SDK 接入」。移动端推荐 OAuth2 + PKCE 公共客户端（免密、无内嵌 AppKey）；REST 签名模式作为兼容路径。
 
 ## 目标站点接入
 
@@ -227,4 +233,4 @@ OauthGo/
 
 ## License
 
-MIT
+[MIT](LICENSE) © 小满1221 (im@manjiuqi.com)
