@@ -1,0 +1,38 @@
+name: SDK Core (KMP)
+
+on:
+  push:
+    paths: ["sdk/core/**", ".github/workflows/sdk-core.yml"]
+  pull_request:
+    paths: ["sdk/core/**", ".github/workflows/sdk-core.yml"]
+  workflow_dispatch:
+
+jobs:
+  jvm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      # 签名 / 加密 / JSON 解析与服务端 Go 实现逐字节对齐（黄金向量回归）
+      - name: 单元测试 + Android AAR 编译
+        working-directory: sdk/core
+        run: gradle --no-daemon jvmTest assembleDebug
+  native:
+    # iOS 框架编译验证（macOS 才有 Kotlin/Native iOS 工具链）
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: 构建 XCFramework
+        working-directory: sdk/core
+        run: gradle --no-daemon assembleXCFramework
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OauthGoCore-xcframework
+          path: sdk/core/build/outputs/XCFrameworks/

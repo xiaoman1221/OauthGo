@@ -38,7 +38,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConfirmDialog } from '@/components/ui/confirm'
 import { CodeBlock } from '@/components/code-block'
-import { appsApi, providersApi, type App, type Provider } from '@/lib/api'
+import { appsApi, providersApi, sdkApi, type App, type Provider, type SdkInfo } from '@/lib/api'
 import { useIsAdmin } from '@/store/user'
 
 const TYPE_LABELS: Record<string, string> = {
@@ -132,6 +132,7 @@ export default function Apps() {
   const [deleteTarget, setDeleteTarget] = useState<App | null>(null)
   const [docsApp, setDocsApp] = useState<App | null>(null)
   const [docsTab, setDocsTab] = useState('rainbow')
+  const [sdkInfo, setSdkInfo] = useState<SdkInfo | null>(null)
 
   const loadProviders = useCallback(async () => {
     try {
@@ -168,6 +169,8 @@ export default function Apps() {
   useEffect(() => {
     load()
     loadProviders()
+    // SDK 下载信息来自公开端点，失败不阻塞页面
+    sdkApi.info().then(setSdkInfo).catch(() => undefined)
   }, [load, loadProviders])
 
   const providerOptions = useMemo(() => providers.map((p) => ({ name: p.name, display_name: p.display_name })), [providers])
@@ -478,6 +481,59 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
           </TableBody>
         </Table>
       </div>
+
+      {/* 多端 SDK 下载（数据源：/api/v1/sdk/info） */}
+      {sdkInfo && (
+        <div className="mt-6 overflow-hidden rounded-md border border-border bg-card">
+          <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
+            <h3 className="text-sm font-medium">多端接入 SDK</h3>
+            <Badge variant="secondary" className="font-mono">v{sdkInfo.version}</Badge>
+            <span className="text-xs text-muted-foreground">
+              Kotlin Multiplatform 共享核心，iOS / Android / HarmonyOS 三端同源
+            </span>
+          </div>
+          <div className="grid gap-px bg-border sm:grid-cols-3">
+            {(
+              [
+                ['android', sdkInfo.platforms.android],
+                ['ios', sdkInfo.platforms.ios],
+                ['harmonyos', sdkInfo.platforms.harmonyos]
+              ] as const
+            ).map(([key, p]) => (
+              <div key={key} className="space-y-2 bg-card p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-medium">{p.label.split('，')[0]}</span>
+                  {p.download_url && (
+                    <Button variant="outline" size="sm" asChild>
+                      <a href={p.download_url} download>
+                        下载 AAR
+                      </a>
+                    </Button>
+                  )}
+                </div>
+                <p className="font-mono text-xs text-muted-foreground">{p.package_name}</p>
+                {p.gradle_line && (
+                  <CodeBlock code={p.gradle_line} />
+                )}
+                {p.ohpm_line && (
+                  <CodeBlock code={p.ohpm_line} />
+                )}
+                {p.spm_url && (
+                  <p className="break-all text-xs text-muted-foreground">
+                    SPM：<button onClick={() => copy(p.spm_url!)} className="font-mono underline-offset-2 hover:underline" title="点击复制">{p.spm_url}</button>（path: {p.spm_path}）
+                  </p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  平台便利层与 Demo：{p.source}
+                </p>
+              </div>
+            ))}
+          </div>
+          <div className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
+            接入文档见「服务文档 → SDK 接入」，协议规范见仓库 sdk/README.md；Maven 仓库：{sdkInfo.repo}
+          </div>
+        </div>
+      )}
 
       {/* 创建/编辑弹窗 */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -823,6 +879,15 @@ ${docs.restQuery}`} />
                   </p>
                 </TabsContent>
                 <TabsContent value="mobile" className="space-y-4">
+                  {sdkInfo && (
+                    <div className="rounded-md border border-border bg-muted/30 p-3 text-xs leading-relaxed text-muted-foreground">
+                      官方 SDK v{sdkInfo.version}（KMP 共享核心三端同源）：Android
+                      <code className="mx-1 font-mono text-foreground">{sdkInfo.platforms.android.gradle_line || ''}</code>
+                      ｜iOS SPM：{sdkInfo.platforms.ios.spm_url}（path: {sdkInfo.platforms.ios.spm_path}）｜HarmonyOS
+                      <code className="mx-1 font-mono text-foreground">{sdkInfo.platforms.harmonyos.ohpm_line || ''}</code>
+                      ；下载与应用管理页「多端接入 SDK」卡片见 {sdkInfo.repo}
+                    </div>
+                  )}
                   <p className="text-xs leading-relaxed text-muted-foreground">
                     iOS / Android / HarmonyOS / PC 接入请配合官方 SDK（仓库
                     <code className="mx-1">sdk/</code>

@@ -1,4 +1,4 @@
-package com.oauthgo.demo
+package com.manjiuqi.oauthgo.demo
 
 import android.content.Intent
 import android.os.Bundle
@@ -6,15 +6,15 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Button
 import androidx.appcompat.app.AppCompatActivity
-import com.oauthgo.sdk.OauthGoClient
-import com.oauthgo.sdk.OauthGoConfig
+import com.manjiuqi.oauthgo.sdk.OauthGoClient
+import com.manjiuqi.oauthgo.sdk.OauthGoConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
  * OauthGo Android 最小接入示例：
- * 1. oauthgo 库加入依赖
+ * 1. oauthgo 库加入依赖（Maven：com.manjiuqi.oauthgo:core + sdk）
  * 2. Manifest 注册 scheme intent-filter（与本文件 SCHEME 一致）
  * 3. 三种登录方式见按钮
  */
@@ -72,7 +72,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }.onSuccess { session ->
                 statusView.text = "登录成功（${session.provider}）"
-                nicknameView.text = "欢迎，${session.userinfo?.nickname ?: session.restUser?.optString("nickname") ?: ""}"
+                nicknameView.text = "欢迎，${session.userinfo?.nickname ?: session.restUser?.nickname ?: ""}"
             }.onFailure { statusView.text = "失败：${it.message}" }
             pendingRequest = null
         }

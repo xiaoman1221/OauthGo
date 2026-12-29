@@ -1,24 +1,31 @@
 # OauthGo 多端接入 SDK
 
-本目录包含 OauthGo 三平台原生 SDK 与统一接入规范：
+本目录包含 OauthGo 三平台接入 SDK，采用 **Kotlin Multiplatform（KMP）共享核心** 架构：
 
-| 目录 | 平台 | 形态 | 语言 |
+| 目录 | 平台 | 形态 | 角色 |
 |---|---|---|---|
-| [`ios/`](./ios/) | iOS 13+ | Swift Package | Swift |
-| [`android/`](./android/) | Android 7.0+（API 24+） | Gradle 库（AAR） | Kotlin |
-| [`harmony/`](./harmony/) | HarmonyOS NEXT（API 11+） | HAR 包 | ArkTS |
+| [`core/`](./core/) | 全平台共享 | KMP 库（JVM jar / Android AAR / iOS klib+xcframework / 鸿蒙互操作包） | **协议编排**：签名、PKCE、JSON 解析、设备码状态机、REST/设备码/OAuth2 客户端（零第三方依赖，`com.manjiuqi.oauthgo:core`） |
+| [`ios/`](./ios/) | iOS 13+ | Swift Package | 平台壳层：URLSession 传输、ASWebAuthenticationSession、安全随机数、async/await |
+| [`android/`](./android/) | Android 7.0+（API 24+，核心 minSdk 21） | Gradle 库（AAR） | 平台壳层：HttpURLConnection、Custom Tabs、CSPRNG、协程封装 |
+| [`harmony/`](./harmony/) | HarmonyOS NEXT（API 11+） | HAR 包 | 平台壳层：@ohos.http、Ability 拉起浏览器、cryptoFramework |
 
-三套 SDK API 完全同构，均实现同一套「通用协议」：
+**一套协议代码，三端行为完全一致**：签名算法、PKCE 派生、JSON 解析、错误语义均在共享核心实现，并有 34 个单元测试与 Go 服务端黄金向量逐字节对齐回归（MD5/SHA-256/Base64url/签名）。壳层只做平台能力封装（数百行）。
 
-- **OAuth2 + PKCE（推荐）**：公共客户端，无需在 App 内嵌 AppKey，标准协议任何语言的 OAuth2 库也可直接对接；
-- **REST 签名（兼容路径）**：延续 appid + appkey + MD5 签名风格，与彩虹聚合登录生态一致；
-- **设备码（RFC 8628）**：PC 端推荐路径，也适用于所有平台的桌面形态。
+## 一、获取 SDK
 
-Web 平台不使用 SDK，接入方式保持不变（彩虹协议 / REST / 标准 OAuth2/OIDC 重定向）。
+共享核心已发布至 Maven 仓库（Reposilite）**https://m2.1v.fit/releases**，版本 **1.8.0**：
 
----
+| Artifact | 用途 |
+|---|---|
+| `com.manjiuqi.oauthgo:core:1.8.0` | JVM（桌面 / 服务端 / 测试） |
+| `com.manjiuqi.oauthgo:core-android:1.8.0` | Android AAR |
+| `com.manjiuqi.oauthgo:core-iosarm64:1.8.0` 等 | iOS klib（构建 xcframework 用） |
 
-## 一、通用协议规范（语言无关）
+直链示例（应用管理处「多端接入 SDK」卡片同样提供）：`https://m2.1v.fit/releases/com/manjiuqi/oauthgo/core-android/1.8.0/core-android-1.8.0.aar`
+
+平台壳层（浏览器集成等）源码随仓库分发，直接复制对应目录进工程即可（见各平台「基本用法」）。`GET /api/v1/sdk/info` 返回当前版本与全部下载方式，应用管理页的 SDK 卡片即来自该端点。
+
+## 二、通用协议规范（语言无关）
 
 任何语言 / 框架都可以按以下规范直接接入，无需依赖 SDK。
 
@@ -61,7 +68,7 @@ Web 平台不使用 SDK，接入方式保持不变（彩虹协议 / REST / 标�
 安全要点：
 - scheme 回跳**强制要求 PKCE**；授权码即使被浏览器劫持，没有 verifier 也无法兑换；
 - `state` 必须校验一致性，防止 CSRF；
-- 建议使用系统浏览器（iOS `ASWebAuthenticationSession` / Android Custom Tabs / HarmonyOS `UIAbility` 拉起浏览器），不要用内嵌 WebView 渲染第三方登录页（渠道方会封禁）。
+- 建议使用系统浏览器（iOS `ASWebAuthenticationSession` / Android Custom Tabs / HarmonyOS 拉起浏览器），不要用内嵌 WebView 渲染第三方登录页（渠道方会封禁）。
 
 ### 2. REST 签名流程（兼容彩虹生态）
 
@@ -101,7 +108,7 @@ Web 平台不使用 SDK，接入方式保持不变（彩虹协议 / REST / 标�
    grant_type=urn:ietf:params:oauth:grant-type:device_code
    device_code={device_code}&client_id={AppID}&client_secret={AppKey}
 
-   202/400 错误码语义：
+   400 错误码语义：
    authorization_pending → 继续轮询
    slow_down             → 间隔 +5s 重试
    expired_token         → 重新发起
@@ -118,7 +125,7 @@ POST {HOST}/api/v1/device/poll       { "appid": "...", "appkey": "...", "device_
 → ok 时 data.code 为一次性登录码，用 /api/v1/oauth/userinfo 签名换取用户信息
 ```
 
-### 4. App 端配置要点
+### 4. App 端 scheme 配置要点
 
 | 平台 | scheme 回跳配置 |
 |---|---|
@@ -127,70 +134,91 @@ POST {HOST}/api/v1/device/poll       { "appid": "...", "appkey": "...", "device_
 | HarmonyOS | module.json5 abilities 的 `uris`：scheme/host/path 同上 |
 | PC | 设备码无需配置；若用 scheme 唤起，按各平台协议注册自定义协议 |
 
----
+## 三、SDK 基本用法
 
-## 二、SDK 速查
+三平台公开 API 同构：`OAuth2+PKCE`（推荐）/ `REST 签名`（兼容）/ `设备码`（PC）三种模式。
 
-### iOS（Swift）
-
-```swift
-let client = OauthGoClient(config: .init(host: "https://sso.example.com",
-                                         appID: "xxx", appKey: "yyy", scheme: "myapp"))
-
-// OAuth2 + PKCE
-try await client.presentOAuth2Login(from: window, scopes: ["openid", "profile"]) { result in
-    switch result {
-    case .success(let session): print(session.userinfo?.nickname ?? "")
-    case .failure(let error):   print(error)
-    }
-}
-
-// 设备码
-let dc = try await client.deviceAuthorize()
-try await client.openVerification(dc.verificationURIComplete)
-let session = try await client.devicePollUntilDone()
-```
-
-详见 [`ios/README.md`](./ios/README.md)。
-
-### Android（Kotlin）
+### Android（Kotlin，Gradle）
 
 ```kotlin
+// 1) 引入依赖（共享核心走 Maven，壳层源码复制 sdk/android/oauthgo 目录）
+dependencies {
+    implementation("com.manjiuqi.oauthgo:core-android:1.8.0")
+}
+
+// 2) 构建（sdk/android/oauthgo 源码），Manifest 配置 scheme intent-filter
 val client = OauthGoClient(context, OauthGoConfig(
-    host = "https://sso.example.com", appID = "xxx", appKey = "yyy", scheme = "myapp"))
+    host = "https://sso.example.com",
+    appID = "YOUR_APPID",
+    appKey = "",                 // OAuth2+PKCE 公共客户端留空；REST / 设备码模式填入
+    scheme = "myapp"
+))
 
-// OAuth2 + PKCE：在 Activity 中调用，onActivityResult / onNewIntent 收 scheme 回跳
-client.startOAuth2Login(this, scopes = listOf("openid", "profile"))
+// 3) OAuth2 + PKCE：拉起 Custom Tabs，onNewIntent 把回跳 URI 交给 SDK
+val session = client.startOAuth2Login(this, listOf("openid", "profile"))
+println(session.userinfo?.nickname)
 
-// 设备码
-val session = client.deviceLogin()   // 打开浏览器 → 阻塞轮询 → 返回会话
+// 4) 设备码（PC / 无 scheme 场景）
+val s2 = client.deviceLogin()    // 打开审批页 → 阻塞轮询 → 返回会话
 ```
 
 详见 [`android/README.md`](./android/README.md)。
 
-### HarmonyOS（ArkTS）
+### iOS（Swift，SPM）
 
-```ts
-const client = new OauthGoClient(this.context, {
-  host: 'https://sso.example.com', appID: 'xxx', appKey: 'yyy', scheme: 'myapp' })
+```swift
+// Package.swift: binaryTarget OauthGoCore.xcframework（./prepare.sh 或 CI 产出）
+let client = OauthGoClient(config: OauthGoConfig(
+    host: "https://sso.example.com",
+    appID: "YOUR_APPID",
+    appKey: "",                  // OAuth2+PKCE 留空
+    scheme: "myapp"))
 
-// OAuth2 + PKCE
-const session = await client.oauth2Login(['openid', 'profile'])
+// OAuth2 + PKCE：系统浏览器全自动（回跳由 ASWebAuthenticationSession 捕获）
+let session = try await client.presentOAuth2Login(scopes: ["openid", "profile"])
+print(session.userinfo?.nickname ?? "")
 
 // 设备码
-const s2 = await client.deviceLogin()
+let s2 = try await client.deviceLogin()   // 打开 verification_uri_complete → 自动轮询
 ```
+
+详见 [`ios/README.md`](./ios/README.md)。
+
+### HarmonyOS（ArkTS，HAR）
+
+```ts
+// oh-package.json5: "@manjiuqi/oauthgo-sdk"（共享核心鸿蒙产物由 CPF 工具链构建，见下）
+import { OauthGoClient, OauthGoConfig } from '@manjiuqi/oauthgo-sdk'
+
+const config: OauthGoConfig = {
+  host: 'https://sso.example.com', appID: 'YOUR_APPID', appKey: '', scheme: 'myapp'
+}
+const client = new OauthGoClient(this.context, config)
+
+// OAuth2 + PKCE：拉起浏览器，EntryAbility.onNewWant 把 want.uri 交给 handleOAuth2Callback
+const session = await client.handleOAuth2Callback(want.uri, pendingRequest!)
+
+// 设备码
+const s2 = await client.deviceLogin(['openid', 'profile'], (code) => console.info('设备码: ' + code))
+```
+
+**HarmonyOS 构建说明**：共享核心鸿蒙产物由华为 CPF-KMP-CMP 工具链编译（上游 KMP 2.2.21 / 适配版 2.2.21-1.3.0；DevEco 安装「KMP OHOS Support」插件，在 `sdk/core` 的 `build.gradle.kts` 中取消 ohosArm64 注释并启用 CPF Maven 仓 `https://maven.eazytec-cloud.com/nexus/repository/maven-releases/`）。产物以 OHPM 包 `@manjiuqi/oauthgo-core` 引入 `sdk/harmony/oh-package.json5`；若产物模块名不同，只需调整 `sdk/harmony/CoreBinding.ets`（唯一互操作适配点）。
 
 详见 [`harmony/README.md`](./harmony/README.md)。
 
----
+### 共享核心直接使用（任意语言 / JVM）
 
-## 三、编译验证（CI）
+KMP core 亦可直接用于 JVM 服务端 / 桌面端，或作为任何语言实现协议规范的参考实现：
 
-仓库提供 GitHub Actions：
+```kotlin
+val core = OauthGoClient("https://sso.example.com", "APPID", "APPKEY", transport)
+val user = core.restUserInfo(code = "...", type = "gitee")   // 签名 / 解包 / 校验全在 core
+```
 
-- `.github/workflows/sdk-ios.yml` —— macOS runner，`swift build` + `xcodebuild test`
-- `.github/workflows/sdk-android.yml` —— ubuntu runner，`gradle :oauthgo:assembleRelease :app:assembleDebug`
-- `.github/workflows/sdk-harmony.yml` —— DevEco 命令行 `hvigorw assembleHap`（需自托管 runner 或 DevEco CI 镜像）
+## 四、构建与发布
 
-本仓库开发环境无 Xcode / Android SDK / DevEco，SDK 源码按平台 API 规范编写，合并前请先跑对应 CI 确认编译通过。
+- **单元测试**：`cd sdk/core && gradle jvmTest`（MD5/SHA-256/签名/Base64url 与 Go 服务端黄金向量逐字节回归）
+- **Android**：`gradle -p sdk/android :oauthgo:assembleRelease`（includeBuild 联动 core 源码）
+- **iOS**：macOS 上 `cd sdk/core && gradle assembleXCFramework`，然后 `sdk/ios/prepare.sh`
+- **发布 Maven**：`ORG_GRADLE_PROJECT_oauthgoMavenUser / ORG_GRADLE_PROJECT_oauthgoMavenPass` 环境变量注入凭据（仓库 Secrets：`OAUTHGO_MAVEN_USER / OAUTHGO_MAVEN_PASS`），`cd sdk/core && gradle publish`
+- **CI**：`.github/workflows/` 提供 sdk-core（jvmTest + XCFramework）、sdk-android、sdk-ios、sdk-harmony（DevEco 自托管模板）与 sdk-publish（手动发布）工作流

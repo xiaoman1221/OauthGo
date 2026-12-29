@@ -236,6 +236,34 @@ export const appsApi = {
   remove: (id: number) => del<unknown>(`/apps/${id}`)
 }
 
+// ---------- SDK 发行信息（公开端点，应用管理处「SDK 下载」卡片数据源） ----------
+export interface SdkPlatformInfo {
+  label: string
+  package_name: string
+  maven?: string
+  gradle_line?: string
+  download_url?: string
+  spm_url?: string
+  spm_path?: string
+  ohpm_line?: string
+  source: string
+  min_sdk?: number
+  min_ios?: string
+  min_api?: number
+}
+
+export interface SdkInfo {
+  version: string
+  group: string
+  repo: string
+  platforms: Record<string, SdkPlatformInfo>
+  docs: Record<string, string>
+}
+
+export const sdkApi = {
+  info: () => get<SdkInfo>('/sdk/info')
+}
+
 // ---------- 登录记录 ----------
 export const loginsApi = {
   list: (params: Record<string, unknown>) =>

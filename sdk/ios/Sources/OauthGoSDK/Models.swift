@@ -1,4 +1,7 @@
 import Foundation
+import OauthGoCore
+
+// MARK: - 接入配置
 
 /// OauthGo 接入配置
 public struct OauthGoConfig: Sendable {
@@ -6,7 +9,7 @@ public struct OauthGoConfig: Sendable {
     public var host: String
     /// 应用 AppID（OAuth2 client_id）
     public var appID: String
-    /// 应用 AppKey（REST 模式 / 设备码模式需要；OAuth2+PKCE 公共客户端可不内嵌）
+    /// 应用 AppKey（REST / 设备码模式需要；OAuth2+PKCE 公共客户端可不内嵌）
     public var appKey: String
     /// 已在应用后台登记的自定义 scheme（不含 ://）
     public var scheme: String
@@ -23,39 +26,33 @@ public struct OauthGoConfig: Sendable {
 
     /// scheme://host/path 形态的回跳地址
     public var redirectURI: String { "\(scheme)://oauth\(callbackPath)" }
-    public var authorizeURL: String { "\(host)/authorize" }
-    public var tokenURL: String { "\(host)/token" }
-    public var userinfoURL: String { "\(host)/userinfo" }
-    public var restLoginURL: String { "\(host)/api/v1/oauth/login" }
-    public var restUserinfoURL: String { "\(host)/api/v1/oauth/userinfo" }
-    public var deviceAuthorizeURL: String { "\(host)/device/authorize" }
 }
 
+// MARK: - 公开模型（映射自共享核心）
+
 /// OAuth2 令牌响应
-public struct OauthGoTokens: Decodable, Sendable {
+public struct OauthGoTokens: Sendable {
     public let accessToken: String
     public let tokenType: String?
     public let expiresIn: Int?
     public let refreshToken: String?
     public let idToken: String?
     public let scope: String?
-    public let error: String?
-    public let errorDescription: String?
 
-    enum CodingKeys: String, CodingKey {
-        case accessToken = "access_token"
-        case tokenType = "token_type"
-        case expiresIn = "expires_in"
-        case refreshToken = "refresh_token"
-        case idToken = "id_token"
-        case scope
-        case error
-        case errorDescription = "error_description"
+    static func fromCore(_ t: TokenResponse) -> OauthGoTokens {
+        OauthGoTokens(
+            accessToken: t.accessToken,
+            tokenType: t.tokenType,
+            expiresIn: Int(t.expiresIn),
+            refreshToken: t.refreshToken,
+            idToken: t.idToken,
+            scope: t.scope
+        )
     }
 }
 
 /// /userinfo 响应（OIDC 标准字段 + 平台扩展）
-public struct OauthGoUserinfo: Decodable, Sendable {
+public struct OauthGoUserinfo: Sendable {
     public let sub: String
     public let name: String?
     public let preferredUsername: String?
@@ -64,9 +61,34 @@ public struct OauthGoUserinfo: Decodable, Sendable {
     public let email: String?
     public let phone: String?
 
-    enum CodingKeys: String, CodingKey {
-        case sub, name, nickname, picture, email, phone
-        case preferredUsername = "preferred_username"
+    static func fromCore(_ ui: OidcUserinfo) -> OauthGoUserinfo {
+        OauthGoUserinfo(
+            sub: ui.sub, name: ui.name, preferredUsername: ui.preferredUsername,
+            nickname: ui.nickname, picture: ui.picture, email: ui.email, phone: nil
+        )
+    }
+}
+
+/// REST 模式的渠道用户信息
+public struct OauthGoRestUser: Sendable {
+    public let type: String
+    public let openid: String
+    public let unionid: String
+    public let nickname: String
+    public let avatar: String
+    public let email: String
+    public let gender: String
+    public let location: String
+    public let accessToken: String
+    public let ip: String
+
+    static func fromCore(_ u: OauthUserInfo) -> OauthGoRestUser {
+        OauthGoRestUser(
+            type: u.type, openid: u.openid, unionid: u.unionid,
+            nickname: u.nickname, avatar: u.avatar, email: u.email,
+            gender: u.gender, location: u.location,
+            accessToken: u.accessToken, ip: u.ip
+        )
     }
 }
 
@@ -74,32 +96,23 @@ public struct OauthGoUserinfo: Decodable, Sendable {
 public struct OauthGoSession: Sendable {
     public let tokens: OauthGoTokens?
     public let userinfo: OauthGoUserinfo?
-    /// REST 模式下为渠道用户信息（open_id 等）
-    public let restUser: [String: AnyCodableValue]?
+    /// REST 模式下为渠道用户信息
+    public let restUser: OauthGoRestUser?
     /// 本次登录使用的平台渠道（如 gitee / wechat），设备码模式为 "device_code"
     public let provider: String
 }
 
-/// REST /userinfo 的宽松 JSON 值
-public enum AnyCodableValue: Decodable, Sendable {
-    case string(String)
-    case number(Double)
-    case bool(Bool)
-    case null
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        if let v = try? container.decode(String.self) { self = .string(v) }
-        else if let v = try? container.decode(Double.self) { self = .number(v) }
-        else if let v = try? container.decode(Bool.self) { self = .bool(v) }
-        else { self = .null }
-    }
-
-    public var stringValue: String? {
-        if case .string(let s) = self { return s }
-        return nil
-    }
+/// 设备码授权响应（RFC 8628 §3.2）
+public struct OauthGoDeviceAuth: Sendable {
+    public let deviceCode: String
+    public let userCode: String
+    public let verificationURI: URL
+    public let verificationURIComplete: URL
+    public let expiresIn: Int
+    public let interval: Int
 }
+
+// MARK: - 错误
 
 /// SDK 错误
 public enum OauthGoError: Error, LocalizedError, Sendable {
@@ -121,5 +134,52 @@ public enum OauthGoError: Error, LocalizedError, Sendable {
         case .invalidRedirect(let u): return "回跳地址不合法: \(u)"
         case .stateMismatch: return "state 校验失败，请重试"
         }
+    }
+
+    /// 包装共享核心抛出的协议错误（签名失败 / state 不匹配 / 服务端业务码等）
+    static func fromCore(_ error: Error) -> OauthGoError {
+        let ns = error as NSError
+        if ns.domain == "KotlinException", let base = ns.userInfo["KotlinException"] as? OauthGoCore.OauthGoException {
+            return .oauth("core", base.message ?? "登录失败")
+        }
+        return .oauth("core", ns.localizedDescription)
+    }
+}
+
+// MARK: - 安全随机数（壳层职责：平台 CSPRNG；核心只做派生与校验）
+
+enum Secure {
+    private static let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+
+    /// PKCE code_verifier（RFC 7636：43~128 位 URL 安全字符）
+    static func pkceVerifier(length: Int = 64) -> String {
+        randomString(length: length)
+    }
+
+    /// OAuth2 state
+    static func randomState(length: Int = 24) -> String {
+        randomString(length: length)
+    }
+
+    /// SecRandomCopyBytes + 拒绝采样（91×2=182 内均匀映射，消除模偏差）
+    private static func randomString(length: Int) -> String {
+        var bytes = [UInt8](repeating: 0, count: length)
+        var result = ""
+        var i = 0
+        while result.count < length {
+            if i >= bytes.count {
+                var refill = [UInt8](repeating: 0, count: max(length, 16))
+                let status = SecRandomCopyBytes(kSecRandomDefault, refill.count, &refill)
+                precondition(status == errSecSuccess, "SecRandomCopyBytes 失败: \(status)")
+                bytes = refill
+                i = 0
+            }
+            let b = bytes[i]
+            i += 1
+            if Int(b) < alphabet.count * 2 {
+                result.append(alphabet[Int(b) % alphabet.count])
+            }
+        }
+        return result
     }
 }

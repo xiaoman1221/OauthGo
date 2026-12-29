@@ -1,13 +1,38 @@
+/**
+ * OauthGo 客户端（HarmonyOS 薄壳）：OAuth2+PKCE / REST 签名 / 设备码（RFC 8628）三栈合一。
+ *
+ * 协议编排全部在共享核心 OauthGoCore（KMP 三端同源），本壳层只提供平台能力：
+ * @ohos.http 传输、Ability 拉起系统浏览器、cryptoFramework 安全随机数。
+ *
+ * scheme 回跳：module.json5 中 ability 配置 uris（scheme/host/path 与应用后台登记一致），
+ * UIAbility.onNewWant(want) 中把 want.uri 交给 handleOAuth2Callback / handleRESTCallback。
+ */
 import { common, Want } from '@kit.AbilityKit';
-import { http } from '@kit.NetworkKit';
-import { Crypto } from './Crypto';
+import {
+  CoreClient,
+  Pkce,
+  Callbacks,
+  CallbackResult,
+  RestLoginResult,
+  DeviceAuthResult,
+  DeviceTokenResult,
+  DeviceTokenResultPending,
+  DeviceTokenResultSlowDown,
+  DeviceTokenResultFailure,
+  DeviceTokenResultSuccess,
+  OauthUserInfo
+} from './CoreBinding';
+import { ArkHttpTransport } from './Transport';
+import { Secure } from './Secure';
 import {
   OauthGoConfig,
   OauthGoTokens,
   OauthGoUserinfo,
+  OauthGoRestUser,
   OauthGoSession,
   OauthGoDeviceAuth,
-  OauthGoException
+  OauthGoException,
+  fromCoreError
 } from './Models';
 
 /** OAuth2 授权发起请求（回跳处理时需要携带） */
@@ -27,77 +52,22 @@ export class DevicePollOutcome {
   description?: string;
 }
 
-/**
- * OauthGo 客户端：OAuth2+PKCE / REST 签名 / 设备码（RFC 8628）三栈合一（HarmonyOS）。
- *
- * scheme 回跳：module.json5 中 ability 配置 uris（scheme/host/path 与应用后台登记一致），
- * UIAbility.onNewWant(want) 中把 want.uri 交给 handleOAuth2Callback / handleRESTCallback。
- */
 export class OauthGoClient {
-  private context: common.UIAbilityContext;
+  private core: CoreClient;
   private config: OauthGoConfig;
 
   constructor(context: common.UIAbilityContext, config: OauthGoConfig) {
-    this.context = context;
     this.config = config;
+    this.coreContext = context;
+    this.core = new CoreClient(config.host, config.appID,
+      config.appKey && config.appKey.length > 0 ? config.appKey : undefined,
+      new ArkHttpTransport());
   }
+
+  private coreContext: common.UIAbilityContext;
 
   private get redirectURI(): string {
     return `${this.config.scheme}://oauth${this.config.callbackPath ?? '/oauth/callback'}`;
-  }
-
-  private get host(): string {
-    return this.config.host.replace(/\/+$/, '');
-  }
-
-  // ---------- 网络基础 ----------
-
-  private httpRequest(method: string, url: string, headers: Record<string, string>, body?: string): Promise<{ code: number; text: string }> {
-    return new Promise((resolve, reject) => {
-      const req = http.createHttp();
-      const options: http.HttpRequestOptions = {
-        method: method as http.HttpRequestMethod,
-        header: headers,
-        connectTimeout: 15000,
-        readTimeout: 30000,
-        expectDataType: http.HttpDataType.STRING
-      };
-      if (body !== undefined) {
-        options.extraData = body;
-      }
-      req.request(url, options, (err, data) => {
-        if (err) {
-          reject(new OauthGoException(`网络请求失败: ${err.message}`));
-        } else {
-          resolve({ code: data.responseCode, text: data.result as string });
-        }
-        req.destroy();
-      });
-    });
-  }
-
-  private async httpPostForm(url: string, form: Record<string, string>): Promise<{ code: number; text: string }> {
-    const encoded = Object.keys(form)
-      .map((k: string) => `${encodeURIComponent(k)}=${encodeURIComponent(form[k])}`)
-      .join('&');
-    return this.httpRequest(http.RequestMethod.POST, url,
-      { 'Content-Type': 'application/x-www-form-urlencoded' }, encoded);
-  }
-
-  private async httpPostJSON(url: string, body: object): Promise<{ code: number; text: string }> {
-    return this.httpRequest(http.RequestMethod.POST, url,
-      { 'Content-Type': 'application/json' }, JSON.stringify(body));
-  }
-
-  /** 解包 REST 协议统一响应 { code: 0, data: ... } */
-  private unwrapREST(code: number, text: string): Record<string, Object | null> {
-    const root: Record<string, Object | null> = JSON.parse(text) as Record<string, Object | null>;
-    const rc = root['code'] as number ?? -1;
-    if (rc !== 0) {
-      throw new OauthGoException(`REST 请求失败: ${root['message'] as string ?? ''}`, 'OAUTH');
-    }
-    _ = code;
-    return (root['data'] as Record<string, Object | null>) ?? {};
   }
 
   // ---------- 浏览器 ----------
@@ -109,7 +79,7 @@ export class OauthGoClient {
       uri: url,
       type: 'text/plain'
     };
-    this.context.startAbility(want).catch((err: Error) => {
+    this.coreContext.startAbility(want).catch((err: Error) => {
       throw new OauthGoException(`无法打开浏览器: ${err.message}`);
     });
   }
@@ -118,16 +88,11 @@ export class OauthGoClient {
 
   /** 生成授权 URL 与 PKCE 素材（自行处理拉起浏览器时使用） */
   async makeOAuth2AuthorizeURL(scopes: string[] = ['openid', 'profile']): Promise<OAuth2AuthorizeRequest> {
-    const verifier = await Crypto.pkceVerifier();
-    const state = await Crypto.randomState();
-    const challenge = await Crypto.pkceChallengeS256(verifier);
-    const url = `${this.host}/authorize?response_type=code`
-      + `&client_id=${encodeURIComponent(this.config.appID)}`
-      + `&redirect_uri=${encodeURIComponent(this.redirectURI)}`
-      + `&scope=${encodeURIComponent(scopes.join(' '))}`
-      + `&state=${state}`
-      + `&code_challenge=${challenge}`
-      + '&code_challenge_method=S256';
+    const verifier = await Secure.pkceVerifier();
+    const state = await Secure.randomState();
+    const challenge = Pkce.challengeS256(verifier);
+    const url = this.core.oauth2AuthorizeUrl(
+      this.redirectURI, challenge, state, scopes.join(' '));
     const req = new OAuth2AuthorizeRequest();
     req.url = url;
     req.verifier = verifier;
@@ -144,51 +109,34 @@ export class OauthGoClient {
 
   /** 用 code + verifier 兑换令牌（公共客户端，无需 client_secret） */
   async exchangeOAuth2Code(code: string, verifier: string): Promise<OauthGoTokens> {
-    const resp = await this.httpPostForm(`${this.host}/token`, {
-      'grant_type': 'authorization_code',
-      'client_id': this.config.appID,
-      'code': code,
-      'redirect_uri': this.redirectURI,
-      'code_verifier': verifier
-    });
-    const json: Record<string, Object | null> = JSON.parse(resp.text) as Record<string, Object | null>;
-    if (json['error']) {
-      throw OauthGoException.oauth(json['error'] as string, json['error_description'] as string);
+    try {
+      return OauthGoTokens.fromCore(await this.core.oauth2ExchangeCode(
+        code, this.redirectURI, verifier));
+    } catch (err) {
+      throw fromCoreError(err);
     }
-    return OauthGoTokens.fromJSON(json);
   }
 
   /** 获取 OIDC userinfo */
   async fetchUserinfo(accessToken: string): Promise<OauthGoUserinfo> {
-    const resp = await this.httpRequest(http.RequestMethod.GET, `${this.host}/userinfo`,
-      { 'Authorization': `Bearer ${accessToken}` });
-    if (resp.code !== 200) {
-      throw new OauthGoException(`userinfo HTTP ${resp.code}: ${resp.text}`, 'HTTP');
+    try {
+      return OauthGoUserinfo.fromCore(await this.core.oauth2Userinfo(accessToken));
+    } catch (err) {
+      throw fromCoreError(err);
     }
-    return OauthGoUserinfo.fromJSON(JSON.parse(resp.text) as Record<string, Object | null>);
   }
 
   /** 处理 scheme 回跳 URI（UIAbility.onNewWant 中把 want.uri 交给本方法） */
   async handleOAuth2Callback(uri: string, request: OAuth2AuthorizeRequest): Promise<OauthGoSession> {
-    const parsed = uri.match(/[?&]([^=&]+)=([^&]*)/g);
-    const query: Record<string, string> = {};
-    parsed?.forEach((pair: string) => {
-      const idx = pair.indexOf('=');
-      const key = pair.startsWith('?') || pair.startsWith('&') ? pair.slice(1, idx) : pair.slice(0, idx);
-      query[key] = decodeURIComponent(pair.slice(idx + 1));
-    });
-    if (query['error']) {
-      throw OauthGoException.oauth(query['error'], query['error_description']);
+    let callback: CallbackResult;
+    try {
+      callback = Callbacks.parse(uri, request.state);
+    } catch (err) {
+      throw fromCoreError(err);
     }
-    const code = query['code'];
-    if (!code) {
-      throw new OauthGoException(`回跳缺少 code: ${uri}`, 'OAUTH');
-    }
-    if (query['state'] !== request.state) {
-      throw new OauthGoException('state 校验失败，请重试', 'STATE_MISMATCH');
-    }
-    const tokens = await this.exchangeOAuth2Code(code, request.verifier);
-    const userinfo = await this.fetchUserinfo(tokens.accessToken).catch((): OauthGoUserinfo | undefined => undefined);
+    const tokens = await this.exchangeOAuth2Code(callback.code, request.verifier);
+    const userinfo = await this.fetchUserinfo(tokens.accessToken)
+      .catch((): OauthGoUserinfo | undefined => undefined);
     const session = new OauthGoSession();
     session.tokens = tokens;
     session.userinfo = userinfo;
@@ -201,48 +149,52 @@ export class OauthGoClient {
   /** 获取渠道授权页地址（需内嵌 AppKey），并自动拉起浏览器 */
   async startRESTLogin(type: string): Promise<void> {
     if (!this.config.appKey) {
-      throw new OauthGoException('REST 模式需要配置 appKey', 'MISSING_APP_KEY');
+      throw OauthGoException.missingAppKey();
     }
-    const resp = await this.httpPostJSON(`${this.host}/api/v1/oauth/login`, {
-      'appid': this.config.appID,
-      'appkey': this.config.appKey,
-      'type': type,
-      'redirect_uri': this.redirectURI
-    });
-    const url = this.unwrapREST(resp.code, resp.text)['url'] as string;
-    if (!url) {
+    let result: RestLoginResult;
+    try {
+      result = await this.core.restLogin(type, this.redirectURI);
+    } catch (err) {
+      throw fromCoreError(err);
+    }
+    if (!result.url) {
       throw new OauthGoException('登录地址获取失败', 'OAUTH');
     }
-    this.openBrowser(url);
+    this.openBrowser(result.url);
   }
 
   /** REST code 换用户信息（签名校验） */
   async restExchange(type: string, code: string): Promise<OauthGoSession> {
     if (!this.config.appKey) {
-      throw new OauthGoException('REST 模式需要配置 appKey', 'MISSING_APP_KEY');
+      throw OauthGoException.missingAppKey();
     }
-    const sign = await Crypto.restSign({ 'appid': this.config.appID, 'code': code, 'type': type }, this.config.appKey);
-    const resp = await this.httpPostJSON(`${this.host}/api/v1/oauth/userinfo`, {
-      'appid': this.config.appID, 'code': code, 'type': type, 'sign': sign
-    });
-    const user = this.unwrapREST(resp.code, resp.text);
+    let user: OauthUserInfo;
+    try {
+      user = await this.core.restUserInfo(code, type);
+    } catch (err) {
+      throw fromCoreError(err);
+    }
     const session = new OauthGoSession();
-    session.restUser = user;
+    session.restUser = OauthGoRestUser.fromCore(user);
     session.provider = type;
     return session;
   }
 
   /** 处理 REST 模式的 scheme 回跳（取 type + code 并换取用户信息） */
   async handleRESTCallback(uri: string): Promise<OauthGoSession> {
-    const parsed = uri.match(/[?&]([^=&]+)=([^&]*)/g);
-    const query: Record<string, string> = {};
-    parsed?.forEach((pair: string) => {
-      const idx = pair.indexOf('=');
-      const key = pair.startsWith('?') || pair.startsWith('&') ? pair.slice(1, idx) : pair.slice(0, idx);
-      query[key] = decodeURIComponent(pair.slice(idx + 1));
+    const idx = uri.indexOf('?');
+    if (idx < 0) {
+      throw new OauthGoException(`回跳缺少 type/code: ${uri}`, 'OAUTH');
+    }
+    const query: Map<string, string> = new Map();
+    uri.slice(idx + 1).split('&').forEach((pair: string) => {
+      const eq = pair.indexOf('=');
+      if (eq > 0) {
+        query.set(decodeURIComponent(pair.slice(0, eq)), decodeURIComponent(pair.slice(eq + 1)));
+      }
     });
-    const type = query['type'];
-    const code = query['code'];
+    const type = query.get('type');
+    const code = query.get('code');
     if (!type || !code) {
       throw new OauthGoException(`回跳缺少 type/code: ${uri}`, 'OAUTH');
     }
@@ -254,54 +206,41 @@ export class OauthGoClient {
   /** 发起设备码授权（需 AppKey：设备码无法像 scheme 那样绑定客户端，公开发起会被用于跨设备钓鱼） */
   async deviceAuthorize(scopes: string[] = ['openid', 'profile']): Promise<OauthGoDeviceAuth> {
     if (!this.config.appKey) {
-      throw new OauthGoException('设备码模式需要配置 appKey', 'MISSING_APP_KEY');
+      throw OauthGoException.missingAppKey();
     }
-    const resp = await this.httpPostForm(`${this.host}/device/authorize`, {
-      'client_id': this.config.appID,
-      'client_secret': this.config.appKey,
-      'scope': scopes.join(' ')
-    });
-    if (resp.code !== 200) {
-      throw new OauthGoException(`device authorize HTTP ${resp.code}: ${resp.text}`, 'HTTP');
+    let auth: DeviceAuthResult;
+    try {
+      auth = await this.core.deviceAuthorizeStandard(scopes.join(' '));
+    } catch (err) {
+      throw fromCoreError(err);
     }
-    const json = JSON.parse(resp.text) as Record<string, Object | null>;
-    const auth = new OauthGoDeviceAuth();
-    auth.deviceCode = json['device_code'] as string;
-    auth.userCode = json['user_code'] as string;
-    auth.verificationUri = json['verification_uri'] as string;
-    auth.verificationUriComplete = json['verification_uri_complete'] as string;
-    auth.expiresIn = json['expires_in'] as number;
-    auth.interval = (json['interval'] as number) ?? 5;
-    return auth;
+    return OauthGoDeviceAuth.fromCore(auth);
   }
 
   /** 单次设备码轮询（标准 token 端点） */
   async devicePollOnce(auth: OauthGoDeviceAuth): Promise<DevicePollOutcome> {
-    const resp = await this.httpPostForm(`${this.host}/token`, {
-      'grant_type': 'urn:ietf:params:oauth:grant-type:device_code',
-      'device_code': auth.deviceCode,
-      'client_id': this.config.appID,
-      'client_secret': this.config.appKey
-    });
-    const json = JSON.parse(resp.text) as Record<string, Object | null>;
     const outcome = new DevicePollOutcome();
-    if (json['error']) {
-      const error = json['error'] as string;
-      if (error === 'authorization_pending') {
-        outcome.status = DevicePollOutcome.PENDING;
-        return outcome;
-      }
-      if (error === 'slow_down') {
-        outcome.status = DevicePollOutcome.SLOW_DOWN;
-        return outcome;
-      }
-      outcome.status = 'failed';
-      outcome.error = error;
-      outcome.description = json['error_description'] as string;
+    let result: DeviceTokenResult;
+    try {
+      result = await this.core.deviceTokenStandard(auth.deviceCode);
+    } catch (err) {
+      throw fromCoreError(err);
+    }
+    if (result instanceof DeviceTokenResultPending) {
+      outcome.status = DevicePollOutcome.PENDING;
       return outcome;
     }
-    const tokens = OauthGoTokens.fromJSON(json);
-    const userinfo = await this.fetchUserinfo(tokens.accessToken).catch((): OauthGoUserinfo | undefined => undefined);
+    if (result instanceof DeviceTokenResultSlowDown) {
+      outcome.status = DevicePollOutcome.SLOW_DOWN;
+      return outcome;
+    }
+    if (result instanceof DeviceTokenResultFailure) {
+      throw OauthGoException.oauth(result.error.message ?? 'unknown');
+    }
+    const success = result as DeviceTokenResultSuccess;
+    const tokens = OauthGoTokens.fromCore(success.token);
+    const userinfo = await this.fetchUserinfo(tokens.accessToken)
+      .catch((): OauthGoUserinfo | undefined => undefined);
     outcome.status = 'done';
     const session = new OauthGoSession();
     session.tokens = tokens;
@@ -318,7 +257,7 @@ export class OauthGoClient {
     if (onUserCode) {
       onUserCode(auth.userCode);
     }
-    this.openBrowser(auth.verificationUriComplete);
+    this.openBrowser(auth.verificationUrl);
     let interval = Math.max(auth.interval, 2) * 1000;
     const deadline = Date.now() + auth.expiresIn * 1000;
     while (Date.now() < deadline) {

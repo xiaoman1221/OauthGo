@@ -107,6 +107,9 @@ func Setup() *gin.Engine {
 			oauth.POST("/:provider/callback", handlers.OAuthCallback)
 		}
 
+		// 多端 SDK 发行信息（应用管理处「SDK 下载」卡片数据源）
+		api.GET("/sdk/info", handlers.SDKInfo)
+
 		// 站点公开接口（登录页背景等）
 		site := api.Group("/site")
 		{

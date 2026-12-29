@@ -2,22 +2,24 @@ name: SDK HarmonyOS
 
 on:
   push:
-    paths: ["sdk/harmony/**", ".github/workflows/sdk-harmony.yml"]
+    paths: ["sdk/core/**", "sdk/harmony/**", ".github/workflows/sdk-harmony.yml"]
   pull_request:
-    paths: ["sdk/harmony/**", ".github/workflows/sdk-harmony.yml"]
+    paths: ["sdk/core/**", "sdk/harmony/**", ".github/workflows/sdk-harmony.yml"]
   workflow_dispatch:
 
 jobs:
   build:
-    # DevEco Studio 无公开托管 runner，需自托管 runner 或 DevEco CI 镜像；
-    # 本配置为模板：在具备 DevEco Studio 命令行（hvigorw）的环境中取消注释执行。
+    # DevEco Studio 无公开托管 runner；CPF-KMP-CMP 工具链（Kotlin→鸿蒙）需 DevEco 命令行环境。
+    # 本配置为模板：在具备 DevEco Studio 命令行（hvigorw + ohpm）+ KMP OHOS Support 插件
+    # 的自托管 runner 上取消注释执行。core 的鸿蒙产物构建见 sdk/README.md「HarmonyOS 构建说明」。
     runs-on: [self-hosted, harmonyos]
     steps:
       - uses: actions/checkout@v4
-      - name: HAR 编译（hvigorw assembleHar）
+      - name: 共享核心鸿蒙产物 + HAR 编译
         working-directory: sdk/harmony
         run: |
-          # 需 DevEco Studio 命令行工具链（hvigorw + ohpm）
+          # 1) core → 鸿蒙互操作包（CPF 工具链）：见 sdk/README.md
+          # 2) 壳层 HAR：
           # ohpm install
           # hvigorw --mode module -p product=default assembleHar
-          echo "DevEco toolchain required; see README"
+          echo "DevEco toolchain required; see sdk/README.md"

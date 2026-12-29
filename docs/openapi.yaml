@@ -545,6 +545,79 @@ paths:
                       - name: gitee
                         display_name: Gitee
                         category: social
+  /api/sdk/info:
+    get:
+      tags:
+        - REST 接口
+      operationId: sdkInfo
+      summary: 多端 SDK 发行信息
+      description: |
+        公开接口，无需鉴权。返回 iOS / Android / HarmonyOS 三平台 SDK 的当前版本、
+        Maven 坐标与下载方式，应用管理页「多端接入 SDK」卡片的数据源。
+      responses:
+        '200':
+          description: SDK 信息（统一 {code, message, data} 包装）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/RestResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          version: { type: string, example: "1.8.0" }
+                          group: { type: string, example: com.manjiuqi.oauthgo }
+                          repo: { type: string, example: https://m2.1v.fit/releases }
+                          platforms:
+                            type: object
+                            properties:
+                              android:
+                                type: object
+                                properties:
+                                  label: { type: string }
+                                  package_name: { type: string, example: com.manjiuqi.oauthgo.sdk }
+                                  maven: { type: string, example: com.manjiuqi.oauthgo:core-android:1.8.0 }
+                                  gradle_line: { type: string }
+                                  download_url: { type: string, format: uri }
+                              ios:
+                                type: object
+                                properties:
+                                  package_name: { type: string, example: OauthGoSDK }
+                                  spm_url: { type: string, format: uri }
+                                  spm_path: { type: string, example: sdk/ios }
+                              harmonyos:
+                                type: object
+                                properties:
+                                  package_name: { type: string, example: "@manjiuqi/oauthgo-sdk" }
+                                  ohpm_line: { type: string }
+              examples:
+                success:
+                  summary: 成功
+                  value:
+                    code: 0
+                    message: success
+                    data:
+                      version: "1.8.0"
+                      group: com.manjiuqi.oauthgo
+                      repo: https://m2.1v.fit/releases
+                      platforms:
+                        android:
+                          label: Android（AAR，Kotlin Multiplatform 共享核心 + 平台壳层）
+                          package_name: com.manjiuqi.oauthgo.sdk
+                          maven: com.manjiuqi.oauthgo:core-android:1.8.0
+                          gradle_line: implementation("com.manjiuqi.oauthgo:core-android:1.8.0")
+                          download_url: https://m2.1v.fit/releases/com/manjiuqi/oauthgo/core-android/1.8.0/core-android-1.8.0.aar
+                        ios:
+                          label: iOS（Swift Package，KMP 共享核心 xcframework + 平台壳层）
+                          package_name: OauthGoSDK
+                          spm_url: https://github.com/manjiuqi/OauthGo.git
+                          spm_path: sdk/ios
+                        harmonyos:
+                          label: HarmonyOS（HAR，KMP 共享核心互操作包 + ArkTS 壳层）
+                          package_name: "@manjiuqi/oauthgo-sdk"
+                          ohpm_line: ohpm install @manjiuqi/oauthgo-sdk@1.8.0
   /authorize:
     get:
       tags:

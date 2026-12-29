@@ -2,9 +2,9 @@ name: SDK iOS
 
 on:
   push:
-    paths: ["sdk/ios/**", ".github/workflows/sdk-ios.yml"]
+    paths: ["sdk/core/**", "sdk/ios/**", ".github/workflows/sdk-ios.yml"]
   pull_request:
-    paths: ["sdk/ios/**", ".github/workflows/sdk-ios.yml"]
+    paths: ["sdk/core/**", "sdk/ios/**", ".github/workflows/sdk-ios.yml"]
   workflow_dispatch:
 
 jobs:
@@ -12,12 +12,25 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Swift Build（Swift Package）
-        working-directory: sdk/ios
-        run: swift build
-      - name: Package 编译检查（iOS Simulator 目标）
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      # 1) KMP 共享核心 → OauthGoCore.xcframework
+      - name: 构建共享核心 XCFramework
+        working-directory: sdk/core
+        run: gradle --no-daemon assembleXCFramework
+      # 2) 复制到 ios/ 目录（Package.swift 的 binaryTarget 指向）
+      - name: 准备 XCFramework
+        run: |
+          SRC=$(find sdk/core/build/outputs/XCFrameworks -maxdepth 2 -name 'OauthGoCore.xcframework' | head -n 1)
+          rm -rf sdk/ios/OauthGoCore.xcframework
+          cp -R "$SRC" sdk/ios/OauthGoCore.xcframework
+      # 3) Swift 薄壳编译（iOS Simulator 目标）
+      - name: Swift 编译检查
         working-directory: sdk/ios
         run: |
+          swift build
           xcodebuild -scheme OauthGoSDK \
             -destination 'generic/platform=iOS Simulator' \
             -sdk iphonesimulator build | tail -n 30

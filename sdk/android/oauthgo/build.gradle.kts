@@ -1,11 +1,11 @@
 plugins {
     id("com.android.library")
-    id("org.jetbrains.kotlin.android")
+    // AGP 9 起内置 Kotlin 支持，不再需要 org.jetbrains.kotlin.android
 }
 
 android {
-    namespace = "com.oauthgo.sdk"
-    compileSdk = 34
+    namespace = "com.manjiuqi.oauthgo.sdk"
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 24
@@ -15,10 +15,16 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
 }
 
 dependencies {
-    implementation("org.json:json:20240303")
+    api("com.manjiuqi.oauthgo:core:1.8.0")
     implementation("androidx.browser:browser:1.8.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 }

@@ -1,0 +1,41 @@
+name: SDK Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "发布版本号（需与 gradle.properties / oh-package.json5 一致）"
+        required: false
+
+# 凭据配置（仓库 Settings → Secrets and variables → Actions）：
+#   OAUTHGO_MAVEN_USER / OAUTHGO_MAVEN_PASS —— https://m2.1v.fit/ 的账号密码
+# 注意：凭据只经 secrets 注入，禁止写入任何仓库文件。
+# 手动本地发布等价命令：
+#   $env:ORG_GRADLE_PROJECT_oauthgoMavenUser="<user>"; $env:ORG_GRADLE_PROJECT_oauthgoMavenPass="<pass>"
+#   cd sdk/core; gradle publish
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: 回归测试（签名/加密黄金向量）
+        working-directory: sdk/core
+        run: gradle --no-daemon jvmTest
+      - name: 发布到 Maven 仓库（m2.1v.fit/releases）
+        working-directory: sdk/core
+        env:
+          ORG_GRADLE_PROJECT_oauthgoMavenUser: ${{ secrets.OAUTHGO_MAVEN_USER }}
+          ORG_GRADLE_PROJECT_oauthgoMavenPass: ${{ secrets.OAUTHGO_MAVEN_PASS }}
+        run: gradle --no-daemon publish
+      - name: Android Demo APK（随发布产出）
+        working-directory: sdk/android
+        run: gradle --no-daemon :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oauthgo-android-demo
+          path: sdk/android/app/build/outputs/apk/debug/*.apk

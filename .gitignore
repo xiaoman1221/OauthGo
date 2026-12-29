@@ -35,3 +35,10 @@ Thumbs.db
 
 # 可执行文件
 oauthgo.exe
+
+# Android/Gradle 本地构建（SDK）
+sdk/**/.gradle/
+sdk/**/build/
+sdk/**/local.properties
+sdk/ios/OauthGoCore.xcframework*
+sdk/ios/build/

@@ -2,9 +2,9 @@ name: SDK Android
 
 on:
   push:
-    paths: ["sdk/android/**", ".github/workflows/sdk-android.yml"]
+    paths: ["sdk/core/**", "sdk/android/**", ".github/workflows/sdk-android.yml"]
   pull_request:
-    paths: ["sdk/android/**", ".github/workflows/sdk-android.yml"]
+    paths: ["sdk/core/**", "sdk/android/**", ".github/workflows/sdk-android.yml"]
   workflow_dispatch:
 
 jobs:
@@ -16,11 +16,13 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Gradle 编译（库 AAR + Demo APK）
+      # includeBuild("../core")：壳层与共享核心源码一起编译，core 测试先跑
+      - name: 共享核心单元测试
+        working-directory: sdk/core
+        run: gradle --no-daemon jvmTest
+      - name: Android 壳层编译（库 AAR + Demo APK）
         working-directory: sdk/android
-        run: |
-          chmod +x ./gradlew 2>/dev/null || true
-          gradle --no-daemon :oauthgo:assembleRelease :app:assembleDebug
+        run: gradle --no-daemon :oauthgo:assembleRelease :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: oauthgo-android

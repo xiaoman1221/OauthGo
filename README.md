@@ -5,6 +5,7 @@
 ## 功能特性
 
 - **三种接入协议** - 彩虹聚合登录兼容（`/connect.php`）、自研 REST 接口（MD5 签名）、标准 OAuth2/OIDC 授权服务器（authorization code + PKCE + RS256 id_token + Discovery/JWKS + revoke/introspect）
+- **三端同源 SDK** - Kotlin Multiplatform 共享核心（`com.manjiuqi.oauthgo:core`，已发布 Maven 仓库 https://m2.1v.fit/releases）+ iOS / Android / HarmonyOS 平台壳层，OAuth2+PKCE / REST 签名 / 设备码三种模式一套代码三端通用；应用管理处提供 SDK 下载卡片
 - **20 个登录渠道** - QQ、微信、支付宝、微博、百度、抖音、钉钉、企业微信、飞书、Gitee、GitHub、Google、Microsoft、Apple、Discord、Facebook、LinkedIn 等；另含「通用 OAuth2/OIDC」渠道（Discovery / 手动端点 / claims 映射），可接入任意外部身份源
 - **平台账号授权（IDP / CAS）** - OAuth2 授权页支持使用平台账号（密码或 Passkey）直接授权，实现单点登录
 - **Passkey / WebAuthn** - 无密码登录与通行密钥管理（登录页直登、用户中心注册/删除）
@@ -124,7 +125,7 @@ make                   # 一键构建前端 + 后端（等价于 bash build.sh�
 | iOS / Android / HarmonyOS | 自定义 scheme 回跳（应用登记 scheme，服务端 302 到 `scheme://oauth/callback?...` 唤起 App） | REST / OAuth2-OIDC（scheme 回跳强制 PKCE） |
 | PC | 设备码（浏览器输 `user_code` 或点 `verification_uri_complete`）为主；登记 scheme 后也支持 scheme 唤起 | OAuth2-OIDC（设备码 grant）/ REST |
 
-移动端 / PC 端原生 SDK 见 [`sdk/`](./sdk/README.md)（iOS Swift Package、Android Gradle 库、HarmonyOS HAR，API 三端同构），并附统一 HTTP 接入规范与各平台 Demo。移动端推荐 OAuth2 + PKCE 公共客户端（免密、无内嵌 AppKey）；REST 签名模式作为兼容路径。
+多端 SDK 采用 **Kotlin Multiplatform 共享核心** 架构：协议编排（签名 / PKCE / JSON / 设备码状态机）全部在共享核心 `com.manjiuqi.oauthgo:core`（v1.8.0 起发布至 Maven 仓库 https://m2.1v.fit/releases，`core` / `core-android` / `core-iosarm64` 等 artifact），iOS（Swift Package）、Android（Gradle 库）、HarmonyOS（HAR）为各平台薄壳层（浏览器会话 / HTTP 传输 / 安全随机数 / 线程模型）。应用管理页提供「多端接入 SDK」下载卡片；接入文档见「服务文档 → SDK 接入」。移动端推荐 OAuth2 + PKCE 公共客户端（免密、无内嵌 AppKey）；REST 签名模式作为兼容路径。
 
 ## 目标站点接入
 
