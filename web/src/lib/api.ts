@@ -58,6 +58,7 @@ export interface App {
   mode: string
   types: string[]
   domains: string
+  schemes: string
   redirect_uris: string[]
   sample_params: Record<string, string>
   enable_refresh: boolean

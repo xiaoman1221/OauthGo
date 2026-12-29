@@ -56,7 +56,8 @@ func buildLoginURL(app *models.App, typeName, redirectURI string) (string, strin
 	if !services.AppSupportsType(app, providerName) {
 		return "", "该应用未开启此登录类型"
 	}
-	if !services.ValidateRedirect(redirectURI, app) {
+	// 平台感知回跳校验：http(s) 走域名白名单（Web），scheme:// 走 scheme 白名单（移动端 / PC）
+	if !services.ValidAppRedirect(app, redirectURI) {
 		return "", "回跳地址不在允许范围内"
 	}
 

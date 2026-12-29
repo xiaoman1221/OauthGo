@@ -74,6 +74,13 @@ var auditActions = map[string]string{
 	"POST /v1/oauth/login":    "protocol.rest.login",
 	"POST /v1/oauth/userinfo": "protocol.rest.userinfo",
 	"POST /v1/oauth/query":    "protocol.rest.query",
+
+	// 设备码授权（RFC 8628）
+	"POST /device/authorize":    "device.authorize",
+	"POST /device/login":        "device.login",
+	"POST /device/confirm":      "device.confirm",
+	"POST /v1/device/authorize": "device.authorize",
+	"POST /v1/device/poll":      "device.poll",
 }
 
 // alwaysAuditActions 成功的读请求也需要记录的动作（数据导出类）

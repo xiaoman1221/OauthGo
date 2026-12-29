@@ -50,6 +50,7 @@ func migrate() {
 		&models.OAuthCode{},
 		&models.OAuthAccessToken{},
 		&models.OAuthRefreshToken{},
+		&models.DeviceCode{},
 		&models.PasskeyCredential{},
 		&models.PlatformLoginCode{},
 		&models.UserSession{},

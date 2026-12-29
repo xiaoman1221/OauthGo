@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"OauthGo/utils"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // 限流阈值：IP 维度兜住总量，账号维度兜住针对单账号的爆破。
@@ -74,6 +76,15 @@ func Register(c *gin.Context) {
 	}
 	if req.Email == "" && req.Phone == "" {
 		utils.FailBadRequest(c, "邮箱或手机号至少填写一个")
+		return
+	}
+	// 格式校验：邮箱/手机号会进入邮件头与短信通道，非法格式（含 CRLF）可能造成邮件头注入
+	if req.Email != "" && !utils.IsValidEmail(req.Email) {
+		utils.FailBadRequest(c, "邮箱格式不正确")
+		return
+	}
+	if req.Phone != "" && !utils.IsValidPhone(req.Phone) {
+		utils.FailBadRequest(c, "手机号格式不正确")
 		return
 	}
 
@@ -141,6 +152,11 @@ func Register(c *gin.Context) {
 		Role:        role,
 	}
 	if err := database.DB.Create(&user).Error; err != nil {
+		// 用户名/邮箱唯一索引冲突（并发注册等）返回友好提示，而不是 500
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			utils.FailBadRequest(c, "用户名已存在")
+			return
+		}
 		utils.FailInternal(c, "创建用户失败")
 		return
 	}
@@ -252,6 +268,17 @@ func SendCode(c *gin.Context) {
 	}
 	if !services.AllowAttempt("sendcode:ip:"+c.ClientIP(), sendCodeIPLimit, sendCodeWindow) {
 		tooManyAttempts(c, "验证码发送过于频繁，请稍后再试")
+		return
+	}
+
+	// 格式校验：账号会作为收件人进入邮件头/短信通道，非法格式（含 CRLF）可能造成邮件头注入
+	if strings.Contains(account, "@") {
+		if !utils.IsValidEmail(account) {
+			utils.FailBadRequest(c, "邮箱格式不正确")
+			return
+		}
+	} else if !utils.IsValidPhone(account) {
+		utils.FailBadRequest(c, "手机号格式不正确")
 		return
 	}
 

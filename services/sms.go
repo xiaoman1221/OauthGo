@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/hmac"
 	"crypto/md5"
-	"crypto/rand"
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/base64"
@@ -17,6 +16,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"OauthGo/utils"
 )
 
 // SMSProviderName 当前短信服务商（none / aliyun / tencent / smsbao）
@@ -67,7 +68,7 @@ func sendAliyunSMS(phone, code string) error {
 		"RegionId":         GetSetting("sms_region_id", "cn-hangzhou"),
 		"SignName":         GetSetting("sms_sign_name", ""),
 		"SignatureMethod":  "HMAC-SHA1",
-		"SignatureNonce":   randomHex(16),
+		"SignatureNonce":   utils.RandomString(32),
 		"SignatureVersion": "1.0",
 		"TemplateCode":     GetSetting("sms_aliyun_template_code", ""),
 		"TemplateParam":    fmt.Sprintf(`{"code":"%s"}`, code),
@@ -270,12 +271,6 @@ func normalizePhone(phone string) string {
 		return phone
 	}
 	return "+86" + phone
-}
-
-func randomHex(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
 }
 
 func sha256Hex(b []byte) string {

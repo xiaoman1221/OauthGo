@@ -122,7 +122,7 @@ func Audit() gin.HandlerFunc {
 			Level:      level,
 			Method:     method,
 			Path:       c.Request.URL.Path,
-			Resource:   resourceOf(action),
+			Resource:   services.ResourceOf(action),
 			ResourceID: resourceID,
 			IP:         c.ClientIP(),
 			UserAgent:  c.Request.UserAgent(),
@@ -151,12 +151,4 @@ func skipAuditPath(p string) bool {
 		p == "/favicon.ico" ||
 		p == "/favicon.svg" ||
 		strings.HasPrefix(p, "/assets/")
-}
-
-// resourceOf 取动作前缀作为资源类型：app.create -> app
-func resourceOf(action string) string {
-	if i := strings.IndexByte(action, '.'); i > 0 {
-		return action[:i]
-	}
-	return action
 }

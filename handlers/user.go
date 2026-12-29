@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"strconv"
+	"strings"
 
 	"OauthGo/database"
 	"OauthGo/models"
@@ -14,14 +15,7 @@ import (
 
 // ListUsers 用户列表（管理员）
 func ListUsers(c *gin.Context) {
-	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
-	if page < 1 {
-		page = 1
-	}
-	if pageSize < 1 || pageSize > 100 {
-		pageSize = 20
-	}
+	page, pageSize := utils.ParsePagination(c)
 
 	var total int64
 	var users []models.User
@@ -52,6 +46,14 @@ func CreateUser(c *gin.Context) {
 	}
 	if req.Role != "admin" && req.Role != "user" {
 		utils.FailBadRequest(c, "角色不合法（admin / user）")
+		return
+	}
+	if req.Email != "" && !utils.IsValidEmail(strings.TrimSpace(req.Email)) {
+		utils.FailBadRequest(c, "邮箱格式不正确")
+		return
+	}
+	if req.Phone != "" && !utils.IsValidPhone(strings.TrimSpace(req.Phone)) {
+		utils.FailBadRequest(c, "手机号格式不正确")
 		return
 	}
 

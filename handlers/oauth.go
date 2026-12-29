@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -496,10 +495,7 @@ func bindProviderUser(providerName string, info *providers.UserInfo) (*models.Us
 	}
 
 	// 新用户：生成随机密码（无法通过密码登录），绑定渠道账号
-	password, err := randomHex(16)
-	if err != nil {
-		return nil, fmt.Errorf("生成随机密码失败: %w", err)
-	}
+	password := utils.RandomString(32)
 	hash, err := utils.HashPassword(password)
 	if err != nil {
 		return nil, err
@@ -562,12 +558,6 @@ func providerForMainSite(name string) (providers.Provider, string) {
 		return nil, "登录渠道「" + p.DisplayName + "」配置不完整或不可用"
 	}
 	return prov, ""
-}
-
-// loadProviderForMainSite 主站登录渠道（仅判断是否可用）
-func loadProviderForMainSite(name string) (providers.Provider, bool) {
-	prov, _ := providerForMainSite(name)
-	return prov, prov != nil
 }
 
 // loadProvider 从数据库加载渠道配置并构建适配器
@@ -753,15 +743,6 @@ func baseHost() string {
 		return "http://localhost:8080"
 	}
 	return host
-}
-
-func randomHex(n int) (string, error) {
-	b := make([]byte, n)
-	_, err := rand.Read(b)
-	if err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b), nil
 }
 
 func shortHash(s string) string {

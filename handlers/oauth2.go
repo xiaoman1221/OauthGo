@@ -91,6 +91,18 @@ func AuthorizeOAuth2(c *gin.Context) {
 		return
 	}
 
+	// 原生平台（iOS / Android / HarmonyOS / PC）使用自定义 scheme 回跳时必须携带 PKCE
+	// （RFC 8252 §8.1）：授权码即使被拦截，缺少 verifier 也无法兑换令牌。
+	schemeRedirect := services.IsSchemeRedirectURI(redirectURI)
+	if schemeRedirect && !services.PlatformSupportsScheme(app.Platform) {
+		oauth2ErrorHTML(c, http.StatusBadRequest, "invalid_request", "该应用平台不支持 scheme 回跳，请使用 http(s) 回调地址")
+		return
+	}
+	if schemeRedirect && challenge == "" {
+		oauth2ErrorHTML(c, http.StatusBadRequest, "invalid_request", "原生应用 scheme 回跳必须携带 PKCE（code_challenge）")
+		return
+	}
+
 	// response_mode：仅支持默认的 query
 	if rm := oauth2AuthParam(c, "response_mode"); rm != "" && rm != "query" {
 		oauth2ErrorRedirect(c, redirectURI, state, "unsupported_response_mode", "仅支持 response_mode=query")
@@ -383,7 +395,7 @@ func handleOAuthCallback(c *gin.Context, ctx services.OAuthCtx, providerName, pr
 // ---------- Token 端点 ----------
 
 // TokenOAuth2 标准 OAuth2 Token 端点（RFC 6749 §3.2）
-// 支持 grant_type=authorization_code 与 grant_type=refresh_token（轮换制）；
+// 支持 grant_type=authorization_code / refresh_token / urn:ietf:params:oauth:grant-type:device_code（RFC 8628）；
 // 参数可位于 POST 表单或 GET query（国内平台常用 GET）。
 func TokenOAuth2(c *gin.Context) {
 	if err := c.Request.ParseForm(); err != nil {
@@ -402,7 +414,19 @@ func TokenOAuth2(c *gin.Context) {
 		oauth2TokenError(c, http.StatusUnauthorized, "invalid_client", "客户端认证失败")
 		return
 	}
-	if !oauth2SecretEqual(app.AppKey, clientSecret) {
+	// 公共客户端（原生 SDK，不内嵌 client_secret）：仅允许「原生平台 + scheme 回跳 + PKCE」
+	// 的授权码兑换。scheme 落点只能回到本 App，且 PKCE 保证授权码无法被他人兑换。
+	if clientSecret == "" {
+		grantType := c.Request.Form.Get("grant_type")
+		ru := oauth2AuthParam(c, "redirect_uri", "redirect_url", "redirectUrl", "redirectUri", "callback_url")
+		publicOK := grantType == "authorization_code" &&
+			services.IsSchemeRedirectURI(ru) && services.PlatformSupportsScheme(app.Platform)
+		if !publicOK {
+			oauth2TokenAuthFailLog(c, "公共客户端未授权该 grant_type")
+			oauth2TokenError(c, http.StatusUnauthorized, "invalid_client", "客户端认证失败（原生应用请使用 scheme 回跳 + PKCE）")
+			return
+		}
+	} else if !oauth2SecretEqual(app.AppKey, clientSecret) {
 		oauth2TokenAuthFailLog(c, "client_secret 不匹配")
 		oauth2TokenError(c, http.StatusUnauthorized, "invalid_client", "客户端认证失败")
 		return
@@ -418,6 +442,8 @@ func TokenOAuth2(c *gin.Context) {
 		oauth2TokenByCode(c, app)
 	case "refresh_token":
 		oauth2TokenByRefresh(c, app)
+	case "urn:ietf:params:oauth:grant-type:device_code":
+		oauth2TokenByDevice(c, app)
 	default:
 		oauth2TokenError(c, http.StatusBadRequest, "unsupported_grant_type", "不支持的 grant_type")
 	}
@@ -506,7 +532,7 @@ func oauth2TokenByCode(c *gin.Context, app *models.App) {
 		oauth2TokenError(c, http.StatusBadRequest, "invalid_grant", "授权码已使用")
 		return
 	}
-	resp, err := createOAuth2TokenResponse(database.DB, app, code.UserID, code.Scope, code.Nonce)
+	resp, err := createOAuth2TokenResponse(database.DB, app, code.UserID, code.Scope, code.Nonce, code.RedirectURI)
 	if err != nil {
 		log.Printf("[ERROR] 签发 OAuth2 令牌失败: %v", err)
 		oauth2TokenError(c, http.StatusInternalServerError, "server_error", "签发令牌失败")
@@ -543,6 +569,18 @@ func oauth2TokenByRefresh(c *gin.Context, app *models.App) {
 		oauth2TokenError(c, http.StatusBadRequest, "invalid_grant", "refresh_token 已过期")
 		return
 	}
+	// RFC 6749 §6：刷新请求若携带 redirect_uri，必须与原始授权请求一致
+	if ru := oauth2AuthParam(c, "redirect_uri", "redirect_url", "redirectUrl", "redirectUri", "callback_url"); ru != "" && rt.RedirectURI != "" {
+		if !services.SameOAuthRedirect(ru, rt.RedirectURI) {
+			oauth2TokenError(c, http.StatusBadRequest, "invalid_grant", "redirect_uri 不匹配")
+			return
+		}
+	}
+	// 封禁用户不允许继续刷新令牌
+	if services.IsUserBanned(rt.UserID) {
+		oauth2TokenError(c, http.StatusBadRequest, "invalid_grant", "账号已被封禁")
+		return
+	}
 	// 预热 id_token 签名密钥：EnsureOAuthSigningKey 首次调用需要写系统设置，
 	// 若发生在下面的事务里，会和 SQLite 的写锁互相等待。
 	if oauth2ScopeSet(rt.Scope)["openid"] {
@@ -564,7 +602,7 @@ func oauth2TokenByRefresh(c *gin.Context, app *models.App) {
 		}
 		rotated = true
 		// refresh 签发的 id_token 不携带 nonce（nonce 仅属于原始授权请求）
-		tokens, txErr := createOAuth2TokenResponse(tx, app, rt.UserID, rt.Scope, "")
+		tokens, txErr := createOAuth2TokenResponse(tx, app, rt.UserID, rt.Scope, "", rt.RedirectURI)
 		if txErr != nil {
 			return txErr
 		}
@@ -585,7 +623,7 @@ func oauth2TokenByRefresh(c *gin.Context, app *models.App) {
 
 // createOAuth2TokenResponse 签发 access / refresh / id_token。
 // db 允许传入事务连接，保证 refresh 轮换的删除与签发是原子操作。
-func createOAuth2TokenResponse(db *gorm.DB, app *models.App, userID uint, scope, nonce string) (gin.H, error) {
+func createOAuth2TokenResponse(db *gorm.DB, app *models.App, userID uint, scope, nonce, redirectURI string) (gin.H, error) {
 	at := models.OAuthAccessToken{
 		Token:     utils.RandomString(48),
 		ClientID:  app.AppID,
@@ -607,11 +645,12 @@ func createOAuth2TokenResponse(db *gorm.DB, app *models.App, userID uint, scope,
 	// （offline_access scope 不再绕过该开关，避免越权获得长期令牌）
 	if app.EnableRefresh {
 		rt := models.OAuthRefreshToken{
-			Token:     utils.RandomString(48),
-			ClientID:  app.AppID,
-			UserID:    userID,
-			Scope:     scope,
-			ExpiresAt: time.Now().Add(services.OAuthRefreshTokenTTL),
+			Token:       utils.RandomString(48),
+			ClientID:    app.AppID,
+			UserID:      userID,
+			Scope:       scope,
+			RedirectURI: redirectURI,
+			ExpiresAt:   time.Now().Add(services.OAuthRefreshTokenTTL),
 		}
 		if err := db.Create(&rt).Error; err != nil {
 			return nil, fmt.Errorf("签发刷新令牌失败: %w", err)
@@ -715,9 +754,10 @@ func OAuth2Discovery(c *gin.Context) {
 		"jwks_uri":                              iss + "/jwks",
 		"revocation_endpoint":                   iss + "/revoke",
 		"introspection_endpoint":                iss + "/introspect",
+		"device_authorization_endpoint":         iss + "/device/authorize",
 		"response_types_supported":              []string{"code"},
 		"response_modes_supported":              []string{"query"},
-		"grant_types_supported":                 []string{"authorization_code", "refresh_token"},
+		"grant_types_supported":                 []string{"authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"},
 		"subject_types_supported":               []string{"public"},
 		"id_token_signing_alg_values_supported": []string{"RS256"},
 		"code_challenge_methods_supported":      []string{"S256", "plain"},
@@ -751,6 +791,11 @@ func OAuth2Userinfo(c *gin.Context) {
 	var user models.User
 	if err := database.DB.First(&user, at.UserID).Error; err != nil {
 		oauth2TokenError(c, http.StatusUnauthorized, "invalid_token", "用户不存在")
+		return
+	}
+	// 封禁用户立即失效：封禁会吊销会话与 JWT，此处补齐 OAuth2 访问令牌的封禁校验
+	if services.IsUserBanned(user.ID) {
+		oauth2TokenError(c, http.StatusUnauthorized, "invalid_token", "账号已被封禁")
 		return
 	}
 
@@ -891,6 +936,10 @@ func OAuth2Introspect(c *gin.Context) {
 		if err := database.DB.First(&user, at.UserID).Error; err != nil {
 			active = false
 		}
+		// 封禁用户的令牌对外表现为 inactive（不泄露封禁状态细节）
+		if active && services.IsUserBanned(at.UserID) {
+			active = false
+		}
 		oauth2TokenOK(c, gin.H{
 			"active":     active,
 			"scope":      at.Scope,
@@ -915,6 +964,9 @@ func OAuth2Introspect(c *gin.Context) {
 			database.DB.Delete(&rt)
 		}
 		if err := database.DB.First(&user, rt.UserID).Error; err != nil {
+			active = false
+		}
+		if active && services.IsUserBanned(rt.UserID) {
 			active = false
 		}
 		oauth2TokenOK(c, gin.H{

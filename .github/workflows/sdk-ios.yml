@@ -1,0 +1,23 @@
+name: SDK iOS
+
+on:
+  push:
+    paths: ["sdk/ios/**", ".github/workflows/sdk-ios.yml"]
+  pull_request:
+    paths: ["sdk/ios/**", ".github/workflows/sdk-ios.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift Build（Swift Package）
+        working-directory: sdk/ios
+        run: swift build
+      - name: Package 编译检查（iOS Simulator 目标）
+        working-directory: sdk/ios
+        run: |
+          xcodebuild -scheme OauthGoSDK \
+            -destination 'generic/platform=iOS Simulator' \
+            -sdk iphonesimulator build | tail -n 30

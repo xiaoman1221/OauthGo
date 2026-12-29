@@ -90,6 +90,13 @@ func Setup() *gin.Engine {
 			v1.POST("/query", handlers.RESTQuery)
 		}
 
+		// 设备码授权（REST 协议风格，与标准 RFC 8628 端点共用同一套状态机）
+		v1Device := api.Group("/v1/device")
+		{
+			v1Device.POST("/authorize", handlers.RESTDeviceAuthorize)
+			v1Device.POST("/poll", handlers.RESTDevicePoll)
+		}
+
 		// 第三方登录（免登录）
 		oauth := api.Group("/oauth")
 		{
@@ -236,6 +243,16 @@ func Setup() *gin.Engine {
 		oauth2Root.GET("/.well-known/oauth-authorization-server", handlers.OAuth2Discovery)
 	}
 
+	// 设备码授权（RFC 8628）：标准端点 + 浏览器审批页
+	device := r.Group("/device")
+	{
+		device.POST("/authorize", handlers.DeviceAuthorize)
+		device.GET("", handlers.DevicePage)
+		device.GET("/", handlers.DevicePage)
+		device.POST("/login", handlers.DeviceLogin)
+		device.POST("/confirm", handlers.DeviceConfirm)
+	}
+
 	// 接口文档与 OpenAPI
 	docs := r.Group("/docs")
 	{
@@ -302,7 +319,7 @@ func serveFrontend(r *gin.Engine) {
 }
 
 // reservedBackendPrefixes 后端接口路径前缀（含子路径）
-var reservedBackendPrefixes = []string{"/api", "/oauth2", "/.well-known", "/connect.php"}
+var reservedBackendPrefixes = []string{"/api", "/oauth2", "/.well-known", "/connect.php", "/device"}
 
 // reservedBackendPaths OAuth2 端点的精确路径（方法未注册时同样不能回退前端页面）
 var reservedBackendPaths = map[string]struct{}{

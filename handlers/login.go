@@ -157,6 +157,20 @@ func BatchDeleteLoginRecords(c *gin.Context) {
 		utils.FailBadRequest(c, "请选择要删除的记录")
 		return
 	}
+	// 去重：重复 ID 会让「记录数 == 请求数」的越权校验误判
+	seen := map[uint]bool{}
+	ids := make([]uint, 0, len(req.IDs))
+	for _, id := range req.IDs {
+		if id != 0 && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		utils.FailBadRequest(c, "请选择要删除的记录")
+		return
+	}
+	req.IDs = ids
 
 	// 非管理员：所选记录必须全部落在自己的数据范围内，否则整批拒绝
 	if !isAdmin(c) {

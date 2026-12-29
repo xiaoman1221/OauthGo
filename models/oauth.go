@@ -32,11 +32,12 @@ type OAuthAccessToken struct {
 
 // OAuthRefreshToken OAuth2 刷新令牌（轮换制）
 type OAuthRefreshToken struct {
-	ID        uint      `gorm:"primaryKey" json:"id"`
-	Token     string    `gorm:"uniqueIndex;size:128;not null" json:"-"`
-	ClientID  string    `gorm:"size:64;index;not null" json:"client_id"`
-	UserID    uint      `gorm:"index;not null" json:"user_id"`
-	Scope     string    `gorm:"size:255" json:"scope"`
-	ExpiresAt time.Time `json:"expires_at"`
-	CreatedAt time.Time `json:"created_at"`
+	ID          uint      `gorm:"primaryKey" json:"id"`
+	Token       string    `gorm:"uniqueIndex;size:128;not null" json:"-"`
+	ClientID    string    `gorm:"size:64;index;not null" json:"client_id"`
+	UserID      uint      `gorm:"index;not null" json:"user_id"`
+	Scope       string    `gorm:"size:255" json:"scope"`
+	RedirectURI string    `gorm:"size:512" json:"redirect_uri"` // 原始授权回调地址（RFC 6749 §6 刷新时一致性校验）
+	ExpiresAt   time.Time `json:"expires_at"`
+	CreatedAt   time.Time `json:"created_at"`
 }

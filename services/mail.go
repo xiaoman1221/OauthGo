@@ -3,6 +3,7 @@ package services
 import (
 	"crypto/tls"
 	"fmt"
+	"mime"
 	"net"
 	"net/smtp"
 	"strings"
@@ -33,10 +34,18 @@ func SendMail(to, subject, body string) error {
 	}
 
 	addr := fmt.Sprintf("%s:%d", host, port)
+	// 防邮件头注入：to / subject / fromName 来自系统设置或用户输入（如验证码收件人），
+	// 一旦携带 CRLF 即可注入 Bcc 等头甚至 SMTP 命令，必须直接拒绝。
+	for label, v := range map[string]string{"收件人": to, "主题": subject, "发件人名称": fromName} {
+		if strings.ContainsAny(v, "\r\n") {
+			return fmt.Errorf("%s 包含非法换行符", label)
+		}
+	}
+	// 非 ASCII 的主题 / 发件人名称必须做 RFC 2047 编码，否则部分邮件客户端显示乱码
 	header := strings.Join([]string{
-		"From: " + fromName + " <" + from + ">",
+		"From: " + mime.QEncoding.Encode("UTF-8", fromName) + " <" + from + ">",
 		"To: " + to,
-		"Subject: " + subject,
+		"Subject: " + mime.QEncoding.Encode("UTF-8", subject),
 		"MIME-Version: 1.0",
 		"Content-Type: text/plain; charset=UTF-8",
 		"",

@@ -1,0 +1,23 @@
+name: SDK HarmonyOS
+
+on:
+  push:
+    paths: ["sdk/harmony/**", ".github/workflows/sdk-harmony.yml"]
+  pull_request:
+    paths: ["sdk/harmony/**", ".github/workflows/sdk-harmony.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    # DevEco Studio 无公开托管 runner，需自托管 runner 或 DevEco CI 镜像；
+    # 本配置为模板：在具备 DevEco Studio 命令行（hvigorw）的环境中取消注释执行。
+    runs-on: [self-hosted, harmonyos]
+    steps:
+      - uses: actions/checkout@v4
+      - name: HAR 编译（hvigorw assembleHar）
+        working-directory: sdk/harmony
+        run: |
+          # 需 DevEco Studio 命令行工具链（hvigorw + ohpm）
+          # ohpm install
+          # hvigorw --mode module -p product=default assembleHar
+          echo "DevEco toolchain required; see README"

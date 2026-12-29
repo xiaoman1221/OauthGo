@@ -1,0 +1,29 @@
+name: SDK Android
+
+on:
+  push:
+    paths: ["sdk/android/**", ".github/workflows/sdk-android.yml"]
+  pull_request:
+    paths: ["sdk/android/**", ".github/workflows/sdk-android.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Gradle 编译（库 AAR + Demo APK）
+        working-directory: sdk/android
+        run: |
+          chmod +x ./gradlew 2>/dev/null || true
+          gradle --no-daemon :oauthgo:assembleRelease :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oauthgo-android
+          path: |
+            sdk/android/oauthgo/build/outputs/aar/*.aar
+            sdk/android/app/build/outputs/apk/debug/*.apk

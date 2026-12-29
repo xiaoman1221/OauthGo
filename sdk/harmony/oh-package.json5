@@ -1,0 +1,9 @@
+{
+  "name": "@oauthgo/sdk",
+  "version": "1.0.0",
+  "description": "OauthGo HarmonyOS SDK：OAuth2+PKCE / REST 签名 / 设备码（RFC 8628）",
+  "main": "Index.ets",
+  "author": "OauthGo",
+  "license": "MIT",
+  "dependencies": {}
+}

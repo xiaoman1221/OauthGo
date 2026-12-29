@@ -98,9 +98,10 @@ make                   # 一键构建前端 + 后端（等价于 bash build.sh�
 
 | 模块 | 路径 | 说明 |
 |------|------|------|
-| 彩虹协议 | `/connect.php`（`/api/connect.php` 别名） | `act=login/callback/query`，GET/POST，兼容彩虹官方客户端 |
+| 彩虹协议 | `/connect.php`（`/api/connect.php` 别名） | `act=login/callback/query`，GET/POST，兼容彩虹官方客户端（仅 Web 平台应用） |
 | REST 接口 | `/api/v1/oauth` | `login` / `userinfo` / `query`，MD5 签名鉴权 |
 | OAuth2/OIDC | `/authorize` `/token` `/userinfo` `/jwks` `/revoke` `/introspect` `/.well-known/openid-configuration` | 标准授权服务器，`/api/oauth2/*` 为等价别名 |
+| 设备码授权 | `/device/authorize` `/device`（审批页）+ `POST /token`（`grant_type=urn:ietf:params:oauth:grant-type:device_code`） | RFC 8628，PC 端推荐；REST 风格端点 `/api/v1/device/*` 与之共用同一套状态机 |
 | 第三方登录 | `/api/oauth` | 渠道发起/回调、主站登录、公开渠道列表 |
 | 认证 | `/api/auth` | 注册、登录、验证码、找回密码、用户中心、第三方绑定、一次性登录码兑换 |
 | Passkey | `/api/auth/passkey` | WebAuthn 注册 / 登录 / 管理 |
@@ -112,6 +113,18 @@ make                   # 一键构建前端 + 后端（等价于 bash build.sh�
 | 安全审计 | `/api/audit-logs` | 操作日志与安全事件查询（仅管理员，支持动作/结果/用户/关键字/日期过滤） |
 | 安全中心 | `/api/security` | 封禁管理（IP / 用户）与重点监控账号（仅管理员） |
 | 接口文档 | `/docs` | 接入文档、`openapi.yaml`、Swagger UI（`/docs/swagger`） |
+
+## 多端接入（Web / iOS / Android / HarmonyOS / PC）
+
+应用按 `platform` 区分目标平台，平台决定可用的回跳方式：
+
+| 平台 | 回跳方式 | 协议 |
+|------|---------|------|
+| Web | http(s) 回调（域名白名单 / OAuth2 redirect_uris） | 彩虹协议 / REST / OAuth2-OIDC |
+| iOS / Android / HarmonyOS | 自定义 scheme 回跳（应用登记 scheme，服务端 302 到 `scheme://oauth/callback?...` 唤起 App） | REST / OAuth2-OIDC（scheme 回跳强制 PKCE） |
+| PC | 设备码（浏览器输 `user_code` 或点 `verification_uri_complete`）为主；登记 scheme 后也支持 scheme 唤起 | OAuth2-OIDC（设备码 grant）/ REST |
+
+移动端 / PC 端原生 SDK 见 [`sdk/`](./sdk/README.md)（iOS Swift Package、Android Gradle 库、HarmonyOS HAR，API 三端同构），并附统一 HTTP 接入规范与各平台 Demo。移动端推荐 OAuth2 + PKCE 公共客户端（免密、无内嵌 AppKey）；REST 签名模式作为兼容路径。
 
 ## 目标站点接入
 

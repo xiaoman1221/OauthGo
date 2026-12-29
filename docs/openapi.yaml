@@ -101,11 +101,12 @@ paths:
             schema:
               type: object
               properties:
-                grant_type: { type: string, enum: [authorization_code, refresh_token] }
+                grant_type: { type: string, enum: [authorization_code, refresh_token, "urn:ietf:params:oauth:grant-type:device_code"] }
                 code: { type: string }
                 code_verifier: { type: string }
                 refresh_token: { type: string }
                 redirect_uri: { type: string }
+                device_code: { type: string, description: "设备码 grant（RFC 8628）" }
                 client_id: { type: string }
                 client_secret: { type: string }
       responses:
@@ -612,11 +613,12 @@ paths:
             schema:
               type: object
               properties:
-                grant_type: { type: string, enum: [authorization_code, refresh_token] }
+                grant_type: { type: string, enum: [authorization_code, refresh_token, "urn:ietf:params:oauth:grant-type:device_code"] }
                 code: { type: string }
                 code_verifier: { type: string }
                 refresh_token: { type: string }
                 redirect_uri: { type: string }
+                device_code: { type: string, description: "设备码 grant（RFC 8628）" }
                 client_id: { type: string }
                 client_secret: { type: string }
       security:
@@ -711,6 +713,87 @@ paths:
       responses:
         '200':
           description: 发现文档
+  /device/authorize:
+    post:
+      tags:
+        - 设备码授权（RFC 8628）
+      operationId: deviceAuthorize
+      summary: 发起设备码授权（需 client_id + client_secret，防止跨设备钓鱼）
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [client_id]
+              properties:
+                client_id: { type: string }
+                client_secret: { type: string }
+                scope: { type: string, default: "openid profile" }
+      responses:
+        '200':
+          description: 设备码与用户码
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  device_code: { type: string }
+                  user_code: { type: string, example: "ABCD-1234" }
+                  verification_uri: { type: string, example: "https://host/device" }
+                  verification_uri_complete: { type: string }
+                  expires_in: { type: integer, example: 900 }
+                  interval: { type: integer, example: 5 }
+        '401': { description: 客户端认证失败 }
+  /device:
+    get:
+      tags:
+        - 设备码授权（RFC 8628）
+      operationId: deviceApprovalPage
+      summary: 浏览器审批页（verification_uri，登录会话 Cookie 鉴权）
+      parameters:
+        - { name: user_code, in: query, schema: { type: string }, description: "形如 ABCD-1234，可空进入输入页" }
+      responses:
+        '200': { description: 审批页 HTML }
+  /api/v1/device/authorize:
+    post:
+      tags:
+        - 设备码授权（RFC 8628）
+      operationId: restDeviceAuthorize
+      summary: 设备码授权（REST 协议风格，与标准端点共用状态机）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [appid, appkey]
+              properties:
+                appid: { type: string }
+                appkey: { type: string }
+                scope: { type: string }
+      responses:
+        '200': { description: 与标准端点相同字段（包裹在 REST 统一响应 data 中） }
+  /api/v1/device/poll:
+    post:
+      tags:
+        - 设备码授权（RFC 8628）
+      operationId: restDevicePoll
+      summary: 设备码轮询（REST 协议风格）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [appid, appkey, device_code]
+              properties:
+                appid: { type: string }
+                appkey: { type: string }
+                device_code: { type: string }
+      responses:
+        '200':
+          description: data.status = pending / slow_down / ok / denied / expired；ok 附带一次性 code
 
 components:
   securitySchemes:
@@ -832,3 +915,4 @@ components:
           type: string
           description: 渠道分类
           example: social
+

@@ -23,6 +23,130 @@ const (
 	ModeCompat  = "compat"  // 兼容（两种接口均支持）
 )
 
+// App 平台常量
+const (
+	PlatformWeb       = "web"        // Web：现有 http(s) 回跳
+	PlatformIOS       = "ios"        // iOS：scheme 回跳 + SDK
+	PlatformAndroid   = "android"    // Android：scheme 回跳 + SDK
+	PlatformHarmonyOS = "harmonyos"  // HarmonyOS：scheme 回跳 + SDK
+	PlatformPC        = "pc"         // PC：设备码登录为主，可选 scheme 唤起
+)
+
+// platformSet 全部合法平台取值
+var platformSet = map[string]bool{
+	PlatformWeb:       true,
+	PlatformIOS:       true,
+	PlatformAndroid:   true,
+	PlatformHarmonyOS: true,
+	PlatformPC:        true,
+}
+
+// schemePlatforms 支持 scheme:// 回跳的平台（iOS / Android / HarmonyOS / PC）
+var schemePlatforms = map[string]bool{
+	PlatformIOS:       true,
+	PlatformAndroid:   true,
+	PlatformHarmonyOS: true,
+	PlatformPC:        true,
+}
+
+// rainbowPlatforms 彩虹聚合协议可用平台（协议强依赖网页跳转与域名白名单，仅 Web）
+var rainbowPlatforms = map[string]bool{PlatformWeb: true}
+
+// ValidPlatform 校验平台取值
+func ValidPlatform(p string) bool {
+	return platformSet[p]
+}
+
+// PlatformSupportsScheme 平台是否支持 scheme:// 回跳
+func PlatformSupportsScheme(p string) bool {
+	return schemePlatforms[p]
+}
+
+// PlatformSupportsRainbow 平台是否支持彩虹协议
+func PlatformSupportsRainbow(p string) bool {
+	return rainbowPlatforms[p]
+}
+
+// NormalizeSchemes 规整自定义 scheme 白名单：按换行/逗号/分号/空格分隔，
+// 小写去重并校验格式（RFC 3986 scheme）。scheme 本身不含 "://"。
+func NormalizeSchemes(raw string) (string, string) {
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == '\n' || r == ',' || r == ';' || r == ' ' || r == '，' || r == '；'
+	})
+	seen := map[string]bool{}
+	list := make([]string, 0, len(parts))
+	for _, p := range parts {
+		s := strings.ToLower(strings.TrimSpace(p))
+		s = strings.TrimSuffix(s, "://")
+		if s == "" {
+			continue
+		}
+		if !utils.IsValidScheme(s) {
+			return "", "自定义 scheme 不合法: " + p
+		}
+		if !seen[s] {
+			seen[s] = true
+			list = append(list, s)
+		}
+	}
+	return strings.Join(list, "\n"), ""
+}
+
+// AppSchemes 读取应用的自定义 scheme 白名单
+func AppSchemes(app *models.App) []string {
+	out := make([]string, 0, 4)
+	for _, line := range strings.Split(app.Schemes, "\n") {
+		if s := strings.ToLower(strings.TrimSpace(line)); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// IsSchemeRedirectURI 判断回调地址是否为自定义 scheme（非 http/https）
+func IsSchemeRedirectURI(redirectURI string) bool {
+	u, err := url.Parse(strings.TrimSpace(redirectURI))
+	if err != nil || u.Scheme == "" {
+		return false
+	}
+	s := strings.ToLower(u.Scheme)
+	return s != "http" && s != "https"
+}
+
+// ValidSchemeRedirect 校验自定义 scheme 回调地址：
+//   - 平台必须支持 scheme 回跳（iOS / Android / HarmonyOS / PC）；
+//   - scheme 必须已登记在应用的白名单内。
+//
+// 落点 path 不做限制：scheme 只能把用户带回本 App，登记 scheme 即授权其全部回跳路径。
+func ValidSchemeRedirect(app *models.App, redirectURI string) bool {
+	if !PlatformSupportsScheme(app.Platform) {
+		return false
+	}
+	u, err := url.Parse(strings.TrimSpace(redirectURI))
+	if err != nil || u.Scheme == "" {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme == "http" || scheme == "https" {
+		return false
+	}
+	for _, s := range AppSchemes(app) {
+		if s == scheme {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidAppRedirect 校验应用的回跳地址：http(s) 走域名白名单（Web 语义），
+// 自定义 scheme 走 scheme 白名单（移动端 / PC 语义）。
+func ValidAppRedirect(app *models.App, redirectURI string) bool {
+	if IsSchemeRedirectURI(redirectURI) {
+		return ValidSchemeRedirect(app, redirectURI)
+	}
+	return ValidateRedirect(redirectURI, app)
+}
+
 // rainbowTypeMap 彩虹聚合登录类型 -> 平台 provider name
 // 参考彩虹官方文档（u.cccyun.cc/doc.php）：qq / wx / alipay / sina / baidu / douyin / dingtalk / gitee / wework ...
 var rainbowTypeMap = map[string]string{

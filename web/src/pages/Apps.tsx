@@ -80,6 +80,7 @@ interface AppForm {
   appid: string
   app_key: string
   domains: string
+  schemes: string
   redirect_uris: string
   sample_params: string
   enable_refresh: boolean
@@ -95,6 +96,7 @@ const emptyForm: AppForm = {
   appid: '',
   app_key: '',
   domains: '',
+  schemes: '',
   redirect_uris: '',
   sample_params: '',
   enable_refresh: false,
@@ -193,6 +195,7 @@ export default function Apps() {
       appid: row.appid,
       app_key: row.app_key,
       domains: row.domains,
+      schemes: row.schemes || '',
       redirect_uris: (row.redirect_uris || []).join('\n'),
       sample_params: formatSampleParams(row.sample_params),
       enable_refresh: !!row.enable_refresh,
@@ -212,6 +215,7 @@ export default function Apps() {
         mode: form.mode,
         types: form.types,
         domains: form.domains,
+        schemes: form.schemes,
         redirect_uris: form.redirect_uris
           .split(/\n/)
           .map((s) => s.trim())
@@ -247,6 +251,7 @@ export default function Apps() {
         mode: form.mode,
         types: form.types,
         domains: form.domains,
+        schemes: form.schemes,
         redirect_uris: form.redirect_uris
           .split(/\n/)
           .map((s) => s.trim())
@@ -306,7 +311,9 @@ export default function Apps() {
       Object.entries({ ...defaults, ...(docsApp.sample_params || {}) })
         .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
         .join('&')
-    return {
+    const scheme = (docsApp.schemes || '').split(/\n/).map((s) => s.trim()).filter(Boolean)[0] || 'myapp'
+    const mobileCallbackUrl = `${scheme}://oauth/callback`
+    const d: Record<string, string> = {
       type,
       callback,
       rainbowLogin: `${baseUrl}/api/connect.php?act=login&appid=${docsApp.appid}&appkey=${docsApp.app_key}&type=${type}&redirect_uri=${encodeURIComponent(callback)}`,
@@ -340,8 +347,46 @@ export default function Apps() {
   -d "redirect_uri=${encodeURIComponent(oauth2Callback)}"`,
       oauth2Userinfo: `curl ${baseUrl}/userinfo \\
   -H "Authorization: Bearer ACCESS_TOKEN"`,
-      oauth2Discovery: docsApp.oidc_discovery_url || `${baseUrl}/.well-known/openid-configuration`
+      oauth2Discovery: docsApp.oidc_discovery_url || `${baseUrl}/.well-known/openid-configuration`,
+      // 移动端 / PC：scheme 白名单第一项
+      scheme,
+      mobileCallback: `${mobileCallbackUrl}?type=${type}&code=520DD95263C1CFEA0870FBB66E******&sign=xxxxxxxx`,
+      mobileRestLogin: JSON.stringify(
+        { appid: docsApp.appid, appkey: docsApp.app_key, type, redirect_uri: mobileCallbackUrl },
+        null,
+        2
+      ),
+      mobileRestUserinfo: JSON.stringify(
+        { appid: docsApp.appid, code: '520DD95263C1CFEA0870FBB66E******', type, sign: 'md5(appid&code&type&key)' },
+        null,
+        2
+      ),
+      deviceAuthorize: `POST ${baseUrl}/device/authorize
+Content-Type: application/x-www-form-urlencoded
+
+client_id=${docsApp.appid}&client_secret=${docsApp.app_key}&scope=openid%20profile
+
+# 响应：
+# { "device_code": "...", "user_code": "ABCD-1234",
+#   "verification_uri": "${baseUrl}/device",
+#   "verification_uri_complete": "${baseUrl}/device?user_code=ABCD-1234",
+#   "expires_in": 900, "interval": 5 }`,
+      devicePoll: `POST ${baseUrl}/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code
+&device_code=...&client_id=${docsApp.appid}&client_secret=${docsApp.app_key}
+
+# 未批准: { "error": "authorization_pending" }
+# 轮询过快: { "error": "slow_down" }
+# 已批准: 200 { "access_token": "...", "id_token": "...", ... }`,
+      deviceToken: `REST 风格端点（与标准端点共用同一套状态机）：
+
+POST ${baseUrl}/api/v1/device/authorize   {"appid": "...", "appkey": "..."}
+POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "device_code": "..."}
+# ok 响应携带一次性 code，用 /api/v1/oauth/userinfo 签名换取用户信息`
     }
+    return d
   }, [docsApp, baseUrl])
 
   return (
@@ -458,11 +503,16 @@ export default function Apps() {
                     <SelectItem value="web">Web</SelectItem>
                     <SelectItem value="ios">iOS</SelectItem>
                     <SelectItem value="android">Android</SelectItem>
+                    <SelectItem value="harmonyos">HarmonyOS</SelectItem>
                     <SelectItem value="pc">PC</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
             </div>
+
+            {form.platform !== 'web' && form.mode === 'rainbow' && (
+              <p className="text-xs text-destructive">彩虹聚合协议仅支持 Web 平台，移动端 / PC 请选择 rest 或 oauth2 模式。</p>
+            )}
 
             <div className="space-y-2">
               <Label>接入模式</Label>
@@ -575,16 +625,34 @@ export default function Apps() {
                 </p>
               </div>
 
+              {form.platform !== 'web' && (
+                <div className="space-y-1.5">
+                  <Label>自定义 Scheme</Label>
+                  <Textarea
+                    value={form.schemes}
+                    onChange={(e) => setForm({ ...form, schemes: e.target.value })}
+                    rows={2}
+                    placeholder={'myapp\ncom.example.app'}
+                  />
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    每行一个 scheme（不含 ://，字母开头）。登录完成后服务端 302 到
+                    <code className="mx-1">{`scheme://oauth/callback?type=...&code=...`}</code>
+                    唤起 App，App 从回跳 URL 中取 code 换取用户信息。iOS / Android / HarmonyOS / PC 必填，PC 设备码登录可留空。
+                  </p>
+                </div>
+              )}
+
               <div className="space-y-1.5">
                 <Label>OAuth2/OIDC 回调地址</Label>
                 <Textarea
                   value={form.redirect_uris}
                   onChange={(e) => setForm({ ...form, redirect_uris: e.target.value })}
                   rows={3}
-                  placeholder={'https://example.com/oauth/callback'}
+                  placeholder={form.platform === 'web' ? 'https://example.com/oauth/callback' : 'https://example.com/oauth/callback\nmyapp://oauth/callback'}
                 />
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  每行一个完整回调地址（按 scheme+host+path 匹配，忽略 query，故接入方在回跳地址上追加动态参数也能通过）。接入标准 OAuth2 / OIDC（authorization code flow）时必填。
+                  每行一个完整回调地址（按 scheme+host+path 匹配，忽略 query，故接入方在回跳地址上追加动态参数也能通过）。接入标准 OAuth2 / OIDC（authorization code flow）时必填；移动端 / PC 可填已登记 scheme 的
+                  <code className="mx-1">scheme://</code>地址（此时必须使用 PKCE）。
                 </p>
               </div>
 
@@ -679,6 +747,7 @@ export default function Apps() {
               <TabsTrigger value="rainbow">彩虹聚合协议</TabsTrigger>
               <TabsTrigger value="rest">REST 接口</TabsTrigger>
               <TabsTrigger value="oauth2">OAuth2/OIDC</TabsTrigger>
+              <TabsTrigger value="mobile">移动端 / PC SDK</TabsTrigger>
               <TabsTrigger value="sign">签名规则</TabsTrigger>
             </TabsList>
             {docs && (
@@ -752,6 +821,49 @@ ${docs.restQuery}`} />
                   <p className="text-sm text-muted-foreground">
                     支持 PKCE（code_challenge + code_challenge_method=S256）、refresh_token 轮换与 RS256 签名的 id_token（公钥见 /jwks）。兼容旧前缀 /api/oauth2/* 别名。
                   </p>
+                </TabsContent>
+                <TabsContent value="mobile" className="space-y-4">
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    iOS / Android / HarmonyOS / PC 接入请配合官方 SDK（仓库
+                    <code className="mx-1">sdk/</code>
+                    目录提供三平台原生 SDK 与 Demo）。移动端推荐 OAuth2 + PKCE（无需在客户端内嵌 AppKey）；REST 签名模式作为兼容路径；PC 端使用设备码登录。
+                  </p>
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium">方式一 · OAuth2 + PKCE（推荐，公共客户端免密）</p>
+                    <CodeBlock code={`1. SDK 生成 code_verifier 与 S256 code_challenge
+2. 打开系统浏览器授权：
+${baseUrl}/authorize?response_type=code&client_id=${docsApp?.appid || 'YOUR_APPID'}&redirect_uri=${encodeURIComponent(docs.scheme + '://oauth/callback')}&scope=openid%20profile&code_challenge=...&code_challenge_method=S256&state=...
+3. 登录完成后服务端 302 到 scheme，App 捕获回跳取 code：
+${docs.scheme}://oauth/callback?code=520DD95263C1CFEA0870FBB66E******&state=...
+4. 免 client_secret 兑换令牌（携带 code_verifier）：
+POST ${baseUrl}/token  grant_type=authorization_code&code=...&code_verifier=...&client_id=${docsApp?.appid || 'YOUR_APPID'}&redirect_uri=${encodeURIComponent(docs.scheme + '://oauth/callback')}
+5. GET ${baseUrl}/userinfo  Authorization: Bearer ACCESS_TOKEN`} />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium">方式二 · REST 签名（兼容彩虹生态，AppKey 内嵌）</p>
+                    <CodeBlock code={`1. 获取跳转登录地址：
+POST ${baseUrl}/api/v1/oauth/login
+
+${docs.mobileRestLogin}
+2. 打开登录地址 → 用户完成登录 → 302 回 scheme，取 type / code：
+${docs.mobileCallback}
+3. 用 code 签名换取用户信息：
+POST ${baseUrl}/api/v1/oauth/userinfo
+
+${docs.mobileRestUserinfo}`} />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium">方式三 · PC 设备码登录（RFC 8628）</p>
+                    <CodeBlock code={docs.deviceAuthorize} />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium">设备轮询令牌</p>
+                    <CodeBlock code={docs.devicePoll} />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium">REST 风格设备码端点（可选）</p>
+                    <CodeBlock code={docs.deviceToken} />
+                  </div>
                 </TabsContent>
                 <TabsContent value="sign" className="space-y-3">
                   <p className="text-sm text-muted-foreground">REST 接口的 userinfo / query 使用服务端签名校验：</p>

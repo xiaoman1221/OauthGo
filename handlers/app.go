@@ -18,13 +18,14 @@ import (
 // AppRequest 应用创建/更新请求
 type AppRequest struct {
 	Name          string            `json:"name" binding:"required"`
-	Platform      string            `json:"platform"`
-	Mode          string            `json:"mode"`
-	Types         []string          `json:"types"`
-	Domains       string            `json:"domains"`
-	RedirectURIs  []string          `json:"redirect_uris"`  // OAuth2/OIDC 回调地址白名单（按 scheme+host+path 匹配，完整 URL）
-	SampleParams  map[string]string `json:"sample_params"`  // 接入示例参数：接入方自带参数的样例值，仅用于生成接入文档
-	EnableRefresh bool              `json:"enable_refresh"` // OAuth2 是否签发 refresh_token
+	Platform      string            `json:"platform"`                       // web / ios / android / harmonyos / pc
+	Mode          string            `json:"mode"`                           // rainbow / rest / oauth2 / compat
+	Types         []string          `json:"types"`                          // 登录渠道白名单
+	Domains       string            `json:"domains"`                        // Web 回调白名单域名
+	Schemes       string            `json:"schemes"`                        // 自定义 scheme 白名单（每行一个，移动端 / PC scheme 回跳）
+	RedirectURIs  []string          `json:"redirect_uris"`                  // OAuth2/OIDC 回调地址白名单（http(s) 或 scheme://，按 scheme+host+path 匹配）
+	SampleParams  map[string]string `json:"sample_params"`                  // 接入示例参数：接入方自带参数的样例值，仅用于生成接入文档
+	EnableRefresh bool              `json:"enable_refresh"`                 // OAuth2 是否签发 refresh_token
 	RegenerateKey bool              `json:"regenerate_key"`
 	Status        *int              `json:"status"`
 }
@@ -56,6 +57,7 @@ func appView(app *models.App) gin.H {
 		"mode":           app.Mode,
 		"types":          types,
 		"domains":        app.Domains,
+		"schemes":        app.Schemes,
 		"redirect_uris":  redirectURIs,
 		"sample_params":  sampleParams,
 		"enable_refresh": app.EnableRefresh,
@@ -72,6 +74,12 @@ func validateAppReq(req *AppRequest) string {
 	if req.Name == "" {
 		return "应用名称不能为空"
 	}
+	if req.Platform == "" {
+		req.Platform = services.PlatformWeb
+	}
+	if !services.ValidPlatform(req.Platform) {
+		return "平台不合法（web / ios / android / harmonyos / pc）"
+	}
 	if req.Mode == "" {
 		req.Mode = services.ModeCompat
 	}
@@ -79,9 +87,34 @@ func validateAppReq(req *AppRequest) string {
 		req.Mode != services.ModeOAuth2 && req.Mode != services.ModeCompat {
 		return "模式不合法（rainbow / rest / oauth2 / compat）"
 	}
+	// 彩虹协议强依赖网页跳转与域名白名单，仅 Web 平台可用；
+	// 移动端 / PC 走 REST / OAuth2（含设备码）协议。
+	if req.Mode == services.ModeRainbow && !services.PlatformSupportsRainbow(req.Platform) {
+		return "彩虹协议仅支持 Web 平台，移动端 / PC 请选择 rest / oauth2 模式"
+	}
+	// 非 Web 平台必须登记至少一个自定义 scheme（PC 设备码可不依赖 scheme，但登记后支持 scheme 唤起）
+	if req.Platform != services.PlatformWeb {
+		if normalized, msg := services.NormalizeSchemes(req.Schemes); msg != "" {
+			return msg
+		} else if normalized == "" {
+			return "移动端 / PC 应用至少登记一个自定义 scheme（如 myapp）"
+		} else {
+			req.Schemes = normalized
+		}
+	} else {
+		req.Schemes = ""
+	}
 	for _, u := range req.RedirectURIs {
+		if services.IsSchemeRedirectURI(u) {
+			// scheme 回调：scheme 必须已登记在应用 scheme 白名单中
+			tmp := models.App{Platform: req.Platform, Schemes: req.Schemes}
+			if !services.ValidSchemeRedirect(&tmp, u) {
+				return "scheme 回调地址的 scheme 未在白名单中登记: " + u
+			}
+			continue
+		}
 		if !isHTTPURL(u) {
-			return "OAuth2 回调地址必须是合法的 http(s) URL: " + u
+			return "OAuth2 回调地址必须是合法的 http(s) 或已登记 scheme 的 URL: " + u
 		}
 	}
 	for _, t := range req.Types {
@@ -235,6 +268,7 @@ func CreateApp(c *gin.Context) {
 		Mode:          req.Mode,
 		Types:         typesToJSON(req.Types),
 		Domains:       req.Domains,
+		Schemes:       req.Schemes,
 		RedirectURIs:  redirectURIsToJSON(req.RedirectURIs),
 		SampleParams:  sampleParamsToJSON(req.SampleParams),
 		EnableRefresh: req.EnableRefresh,
@@ -295,6 +329,7 @@ func UpdateApp(c *gin.Context) {
 		"mode":           req.Mode,
 		"types":          typesToJSON(req.Types),
 		"domains":        req.Domains,
+		"schemes":        req.Schemes,
 		"redirect_uris":  redirectURIsToJSON(req.RedirectURIs),
 		"sample_params":  sampleParamsToJSON(req.SampleParams),
 		"enable_refresh": req.EnableRefresh,
