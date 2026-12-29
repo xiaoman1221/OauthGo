@@ -42,3 +42,5 @@ sdk/**/build/
 sdk/**/local.properties
 sdk/ios/OauthGoCore.xcframework*
 sdk/ios/build/
+oauthgo-smoke*.exe
+oauthgo-server*.exe
