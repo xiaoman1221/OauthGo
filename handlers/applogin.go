@@ -210,10 +210,13 @@ func appLoginPageHTML(app *models.App, sess *services.AppSession, sessionID, err
 	b.WriteString(".sub{color:#71717a;font-size:13px;margin:0 0 18px}.err{color:#dc2626;font-size:13px;margin-top:8px}")
 	b.WriteString("a.btn{display:flex;align-items:center;justify-content:center;padding:10px 14px;border:1px solid #e4e4e7;border-radius:8px;text-decoration:none;color:#18181b;font-size:14px;margin-bottom:8px;transition:background .15s}")
 	b.WriteString("a.btn:hover{background:#f4f4f5}")
-	b.WriteString("input{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid #d4d4d8;border-radius:8px;font-size:14px;margin-bottom:8px}")
+	// 输入框字号 16px 起：小于 16px 会触发 iOS Safari 聚焦时自动放大页面（移动端体验问题）
+	b.WriteString("input{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid #d4d4d8;border-radius:8px;font-size:16px;margin-bottom:8px}")
 	b.WriteString("button{width:100%;padding:10px 14px;border:none;border-radius:8px;background:#18181b;color:#fff;font-size:14px;cursor:pointer}")
 	b.WriteString(".divider{display:flex;align-items:center;gap:12px;margin:18px 0 4px;color:#a1a1aa;font-size:12px}.divider::before,.divider::after{content:\"\";flex:1;height:1px;background:#e4e4e7}")
 	b.WriteString(".hint{color:#a1a1aa;font-size:12px;margin-top:14px;line-height:1.7}")
+	// 移动端 / 小屏适配：收紧留白，避免卡片贴边或撑满
+	b.WriteString("@media (max-width:480px){body{padding:12px}.card{padding:20px}h1{font-size:17px}}")
 	b.WriteString("</style></head><body><div class=\"card\">")
 	b.WriteString("<h1>登录 · " + htmlEscape(app.Name) + "</h1>")
 	b.WriteString("<p class=\"sub\">选择一种方式继续，登录完成后将自动回到应用。</p>")

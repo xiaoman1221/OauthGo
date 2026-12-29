@@ -157,6 +157,7 @@ func AuthorizeOAuth2(c *gin.Context) {
 
 	// 未指定渠道 → 返回授权选择页；已有登录会话时展示「一键继续」
 	var sessionUser *models.User
+	var otherAccounts []gin.H
 	if !forceLogin {
 		if sess := sessionFromCookie(c); sess != nil {
 			var u models.User
@@ -164,10 +165,19 @@ func AuthorizeOAuth2(c *gin.Context) {
 				sessionUser = &u
 			}
 		}
+		// 多账户切换（issue #1）：浏览器内保留的其他已登录账户，授权页可直接切换
+		if sessionUser != nil {
+			raw, _ := c.Cookie(services.AccountsCookieName)
+			for _, item := range accountInfos(c, services.ParseAccountCookie(raw)) {
+				if cur, _ := item["current"].(bool); !cur {
+					otherAccounts = append(otherAccounts, item)
+				}
+			}
+		}
 	}
 	if providerName == "" {
 		c.Header("Content-Type", "text/html; charset=utf-8")
-		c.String(http.StatusOK, oauth2ConsentPage(c, app, ctxID, sessionUser, forceLogin))
+		c.String(http.StatusOK, oauth2ConsentPage(c, app, ctxID, sessionUser, forceLogin, otherAccounts))
 		return
 	}
 
@@ -187,8 +197,9 @@ func AuthorizeOAuth2(c *gin.Context) {
 // oauth2ConsentPage 生成 OAuth2 授权选择页 HTML。
 // 除列出应用启用的第三方渠道外，还提供「平台账号登录」（密码 / Passkey），
 // 使本平台可作为 IDP / CAS：平台账号登录成功后即签发 OIDC 授权码回跳目标站点。
-// sessionUser 非空表示浏览器已有登录会话：直接展示「一键继续」+ 账号切换入口。
-func oauth2ConsentPage(c *gin.Context, app *models.App, ctxID string, sessionUser *models.User, forceLogin bool) string {
+// sessionUser 非空表示浏览器已有登录会话：直接展示「一键继续」+ 账号切换入口；
+// otherAccounts 为浏览器内保留的其他可切换账户（多账户模式，切换后刷新本页）。
+func oauth2ConsentPage(c *gin.Context, app *models.App, ctxID string, sessionUser *models.User, forceLogin bool, otherAccounts []gin.H) string {
 	// 用 ParseForm 后的合并参数（GET query 或 POST 表单）重放本次授权请求，
 	// 保证 POST /authorize 进入授权页后，渠道链接仍带着完整参数
 	base := c.Request.URL.Path + "?" + c.Request.Form.Encode()
@@ -227,13 +238,17 @@ func oauth2ConsentPage(c *gin.Context, app *models.App, ctxID string, sessionUse
 	b.WriteString(".sub{color:#71717a;font-size:13px;margin:0 0 18px}")
 	b.WriteString("a.btn{display:flex;align-items:center;justify-content:center;padding:10px 14px;border:1px solid #e4e4e7;border-radius:8px;text-decoration:none;color:#18181b;font-size:14px;margin-bottom:8px;transition:background .15s}")
 	b.WriteString("a.btn:hover{background:#f4f4f5}")
-	b.WriteString("input{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid #d4d4d8;border-radius:8px;font-size:14px;margin-bottom:8px}")
+	// 输入框字号 16px 起：小于 16px 会触发 iOS Safari 聚焦时自动放大页面（移动端体验问题）
+	b.WriteString("input{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid #d4d4d8;border-radius:8px;font-size:16px;margin-bottom:8px}")
 	b.WriteString("button{width:100%;padding:10px 14px;border:none;border-radius:8px;background:#18181b;color:#fff;font-size:14px;cursor:pointer}")
 	b.WriteString("button.ghost{background:#fff;color:#18181b;border:1px solid #e4e4e7;margin-top:6px}button:disabled{opacity:.5;cursor:not-allowed}")
 	b.WriteString(".who{display:flex;align-items:center;gap:10px;margin-bottom:12px}.avatar{flex:0 0 38px;height:38px;border-radius:50%;background:#18181b;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:15px;font-weight:600}.who-info{display:flex;flex-direction:column;line-height:1.4}.who-info small{color:#a1a1aa;font-size:12px}")
 	b.WriteString("a.switch{display:block;text-align:center;color:#71717a;font-size:12.5px;margin-top:12px;text-decoration:none}a.switch:hover{color:#18181b}")
+	b.WriteString("button.acct{display:flex;align-items:center;gap:8px;width:100%;margin-top:6px;padding:7px 10px;border:1px solid #e4e4e7;border-radius:8px;background:#fff;color:#18181b;font-size:13px;cursor:pointer;text-align:left}button.acct:hover{background:#f4f4f5}button.acct img{width:22px;height:22px;border-radius:50%;object-fit:cover}button.acct small{margin-left:auto;color:#a1a1aa;font-size:11px}")
 	b.WriteString(".sep{height:1px;background:#e4e4e7;margin:22px 0 2px}")
 	b.WriteString(".msg{font-size:12px;color:#dc2626;margin-top:6px;display:none}.hint{color:#a1a1aa;font-size:12px;margin-top:14px;line-height:1.7}")
+	// 移动端 / 小屏适配：收紧留白，避免卡片贴边或撑满
+	b.WriteString("@media (max-width:480px){body{padding:12px}.card{padding:20px}h1{font-size:17px}}")
 	b.WriteString("</style></head><body><div class=\"card\"><h1>授权登录</h1>")
 	b.WriteString("<p class=\"sub\">应用 <strong>" + htmlEscape(app.Name) + "</strong> 请求获取您的登录身份</p>")
 
@@ -251,6 +266,19 @@ func oauth2ConsentPage(c *gin.Context, app *models.App, ctxID string, sessionUse
 		b.WriteString("<div class=\"who\"><span class=\"avatar\">" + htmlEscape(initial) + "</span><div class=\"who-info\"><b>" + htmlEscape(display) + "</b><small>" + htmlEscape(sessionUser.Username) + "</small></div></div>")
 		b.WriteString("<form method=\"post\" action=\"/api/oauth2/consent\"><input type=\"hidden\" name=\"ctx_id\" value=\"" + htmlEscape(ctxID) + "\"><button type=\"submit\" id=\"consentBtn\">授权并继续</button></form>")
 		if !forceLogin {
+			// 浏览器内保留的其他账户（多账户切换）：点击后切换会话并刷新本页
+			for _, item := range otherAccounts {
+				sid, _ := item["session_id"].(string)
+				name, _ := item["nickname"].(string)
+				if name == "" {
+					name, _ = item["username"].(string)
+				}
+				av, _ := item["avatar"].(string)
+				b.WriteString("<button class=\"acct\" type=\"button\" data-sid=\"" + htmlEscape(sid) + "\"><img src=\"" + htmlEscape(av) + "\" alt=\"\" onerror=\"this.style.display='none'\">" + htmlEscape(name) + "<small>切换到此账户</small></button>")
+			}
+			if len(otherAccounts) > 0 {
+				b.WriteString("<script>Array.prototype.forEach.call(document.querySelectorAll('button.acct'),function(btn){btn.addEventListener('click',function(){btn.disabled=true;btn.textContent='切换中…';fetch('/api/auth/accounts/switch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:btn.dataset.sid||btn.getAttribute('data-sid')})}).then(function(r){if(!r.ok)return r.json().then(function(j){throw new Error(j.message||'切换失败')});return r.json();}).then(function(){location.reload();}).catch(function(e){btn.textContent=e.message||'切换失败';btn.disabled=false;});});});</script>")
+			}
 			b.WriteString("<a class=\"switch\" href=\"" + htmlEscape(switchURL) + "\">使用其他账号登录</a>")
 		}
 	} else {

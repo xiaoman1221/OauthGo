@@ -10,12 +10,14 @@ import {
   Settings,
   ShieldAlert,
   User as UserIcon,
+  UserPlus,
   Users
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { UserAvatar } from '@/components/user-avatar'
+import { authApi, type AccountInfo } from '@/lib/api'
 import {
   Dialog,
   DialogContent,
@@ -73,10 +75,16 @@ export function AppShell() {
   const isAdmin = useIsAdmin()
   const userInfo = useUserStore((s) => s.userInfo)
   const logout = useUserStore((s) => s.logout)
+  const clearLocalSession = useUserStore((s) => s.clearLocalSession)
+  const setToken = useUserStore((s) => s.setToken)
+  const setUserInfo = useUserStore((s) => s.setUserInfo)
   const fetchUser = useUserStore((s) => s.fetchUser)
   const loadAvatarSettings = useAvatarStore((s) => s.load)
   const avatarLoaded = useAvatarStore((s) => s.loaded)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  // 多账户切换（issue #1）：菜单展开时拉取本浏览器已登录账户
+  const [accounts, setAccounts] = useState<AccountInfo[]>([])
+  const [switching, setSwitching] = useState(false)
 
   useEffect(() => {
     if (!userInfo) {
@@ -86,6 +94,45 @@ export function AppShell() {
       loadAvatarSettings()
     }
   }, [userInfo, fetchUser, avatarLoaded, loadAvatarSettings])
+
+  const loadAccounts = () => {
+    authApi
+      .accounts()
+      .then((d) => setAccounts(d.list || []))
+      .catch(() => setAccounts([]))
+  }
+
+  const handleSwitchAccount = async (item: AccountInfo) => {
+    if (switching) return
+    setSwitching(true)
+    try {
+      const d = await authApi.switchAccount(item.session_id)
+      setToken(d.token)
+      setUserInfo(d.user)
+      setAccounts([])
+    } catch {
+      // 切换失败（会话失效等）保持当前账户，刷新列表剔除失效项
+      loadAccounts()
+    } finally {
+      setSwitching(false)
+    }
+  }
+
+  const handleAddAccount = () => {
+    // 仅清本地登录态，不吊销服务端会话：当前账户保留在多账户列表中，登录新账户后可切回
+    clearLocalSession()
+    navigate('/login')
+  }
+
+  const handleClearAllAccounts = async () => {
+    try {
+      await authApi.clearAllAccounts()
+    } catch {
+      // 服务端清理失败也照常退出本地
+    }
+    clearLocalSession()
+    navigate('/login')
+  }
 
   const title = TITLES[location.pathname] || '统一授权管理'
 
@@ -110,6 +157,41 @@ export function AppShell() {
     logout()
     navigate('/login')
   }
+
+  // 用户菜单内容（侧边栏底部与移动端顶栏共用）：多账户切换 + 个人中心 + 退出
+  const accountMenuItems = (
+    <>
+      <DropdownMenuLabel>{userInfo?.email || userInfo?.username}</DropdownMenuLabel>
+      <DropdownMenuSeparator />
+      {accounts.filter((a) => !a.current).length > 0 && (
+        <>
+          <div className="px-2 py-1 text-xs font-medium text-muted-foreground">切换账户</div>
+          {accounts
+            .filter((a) => !a.current)
+            .map((a) => (
+              <DropdownMenuItem key={a.session_id} disabled={switching} onClick={() => handleSwitchAccount(a)}>
+                <UserAvatar avatar={a.avatar} email={a.username} username={a.nickname || a.username} size="sm" />
+                <span className="truncate">{a.nickname || a.username}</span>
+              </DropdownMenuItem>
+            ))}
+          <DropdownMenuSeparator />
+        </>
+      )}
+      <DropdownMenuItem onClick={handleAddAccount}>
+        <UserPlus /> 添加账户
+      </DropdownMenuItem>
+      <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={handleClearAllAccounts}>
+        <LogOut /> 退出全部账户
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={() => navigate('/user-center')}>
+        <UserIcon /> 个人中心
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={handleLogout}>
+        <LogOut /> 退出登录
+      </DropdownMenuItem>
+    </>
+  )
 
   return (
     <div className="min-h-screen bg-background">
@@ -137,7 +219,7 @@ export function AppShell() {
           {isAdmin && <NavItem to="/docs/providers" icon={BookOpenText} label="渠道接入文档" />}
         </nav>
         <div className="border-t border-border p-3">
-          <DropdownMenu>
+          <DropdownMenu onOpenChange={(open) => open && loadAccounts()}>
             <DropdownMenuTrigger asChild>
               <button className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors duration-150 hover:bg-accent">
                 <UserAvatar avatar={userInfo?.avatar} email={userInfo?.email} username={userInfo?.nickname || userInfo?.username} size="sm" />
@@ -147,15 +229,8 @@ export function AppShell() {
                 </div>
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-48">
-              <DropdownMenuLabel>{userInfo?.email || userInfo?.username}</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => navigate('/user-center')}>
-                <UserIcon /> 个人中心
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={handleLogout}>
-                <LogOut /> 退出登录
-              </DropdownMenuItem>
+            <DropdownMenuContent align="start" className="w-56">
+              {accountMenuItems}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -174,9 +249,16 @@ export function AppShell() {
         </div>
         <div className="flex items-center gap-1">
           <ThemeToggle />
-          <Button variant="ghost" size="icon" onClick={() => navigate('/user-center')}>
-            <UserIcon className="h-4 w-4" />
-          </Button>
+          <DropdownMenu onOpenChange={(open) => open && loadAccounts()}>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label="用户菜单">
+                <UserIcon className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              {accountMenuItems}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </header>
 

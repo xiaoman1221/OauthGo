@@ -14,6 +14,11 @@ import (
 const (
 	// SessionCookieName OIDC 登录会话 Cookie 名
 	SessionCookieName = "oauthgo_session"
+	// AccountsCookieName 多账户切换辅助 Cookie 名（HttpOnly，保存可切换的会话 ID 列表；
+	// 主会话 Cookie 保持不变，JS 无法读取任何会话 ID）
+	AccountsCookieName = "oauthgo_accounts"
+	// MaxSwitchAccounts 浏览器内可保留的切换账户上限（含当前会话，超出按最早登录剔除）
+	MaxSwitchAccounts = 5
 	// SessionTTL 会话有效期（滑动续期：每次使用自动顺延）
 	SessionTTL = 7 * 24 * time.Hour
 	// sessionRenewInterval 距上次使用超过该间隔才回写续期，避免每个请求都写库
@@ -21,6 +26,33 @@ const (
 	// sessionIDLen 会话 ID 长度（256 位随机）
 	sessionIDLen = 64
 )
+
+// ParseAccountCookie 解析多账户切换 Cookie（逗号分隔的会话 ID），去空去重
+func ParseAccountCookie(v string) []string {
+	if v == "" {
+		return nil
+	}
+	parts := strings.Split(v, ",")
+	seen := make(map[string]struct{}, len(parts))
+	ids := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if _, ok := seen[p]; ok {
+			continue
+		}
+		seen[p] = struct{}{}
+		ids = append(ids, p)
+	}
+	return ids
+}
+
+// SerializeAccountCookie 序列化会话 ID 列表为 Cookie 值
+func SerializeAccountCookie(ids []string) string {
+	return strings.Join(ids, ",")
+}
 
 // CreateSession 为用户建立登录会话，返回会话 ID（作为 Cookie 值）
 func CreateSession(userID uint, ip, userAgent string) (string, error) {

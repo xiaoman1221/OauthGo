@@ -113,6 +113,17 @@ export interface SettingDef {
   sensitive: boolean
 }
 
+/** 多账户切换列表项（GET /api/auth/accounts） */
+export interface AccountInfo {
+  session_id: string
+  user_id: number
+  username: string
+  nickname: string
+  avatar: string
+  role: string
+  current: boolean
+}
+
 export interface PasskeyCredential {
   id: number
   user_id: number
@@ -224,6 +235,12 @@ export const authApi = {
     put<unknown>('/auth/password', data),
   // 一键吊销本账号全部登录凭证（在线会话 + 已签发 JWT）
   revokeAll: () => post<unknown>('/auth/revoke-all'),
+  // 多账户切换（同一浏览器保留多个已登录账户）
+  accounts: () => get<{ list: AccountInfo[] }>('/auth/accounts'),
+  switchAccount: (sessionId: string) =>
+    post<{ token: string; user: User }>('/auth/accounts/switch', { session_id: sessionId }),
+  removeAccount: (sessionId: string) => post<unknown>('/auth/accounts/remove', { session_id: sessionId }),
+  clearAllAccounts: () => post<unknown>('/auth/accounts/clear-all'),
   bindings: () => get<Binding[]>('/auth/bindings'),
   passkeys: () => get<{ list: PasskeyCredential[] }>('/auth/passkey'),
   removePasskey: (id: number) => del<unknown>(`/auth/passkey/${id}`),

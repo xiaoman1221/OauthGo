@@ -35,6 +35,19 @@ func setSessionCookie(c *gin.Context, sessionID string, expires time.Time) {
 	})
 }
 
+// setAccountsCookie 下发多账户切换辅助 Cookie（HttpOnly，保存可切换会话 ID 列表）
+func setAccountsCookie(c *gin.Context, ids []string, expires time.Time) {
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name:     services.AccountsCookieName,
+		Value:    services.SerializeAccountCookie(ids),
+		Path:     "/",
+		Expires:  expires,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   services.SessionCookieSecure() || c.Request.TLS != nil,
+	})
+}
+
 // clearSessionCookie 清除会话 Cookie
 func clearSessionCookie(c *gin.Context) {
 	http.SetCookie(c.Writer, &http.Cookie{
@@ -48,16 +61,70 @@ func clearSessionCookie(c *gin.Context) {
 	})
 }
 
-// establishSession 建立新会话并下发 Cookie；旧会话轮换删除（登录时调用）
-func establishSession(c *gin.Context, userID uint) {
-	if old, err := c.Cookie(services.SessionCookieName); err == nil && old != "" {
-		services.DeleteSession(old)
+// clearAccountsCookie 清除多账户切换辅助 Cookie
+func clearAccountsCookie(c *gin.Context) {
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name:     services.AccountsCookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   services.SessionCookieSecure() || c.Request.TLS != nil,
+	})
+}
+
+// accountIDs 读取辅助列表并剔除其中已失效的会话（返回过滤后的 ID）
+func accountIDs(c *gin.Context) []string {
+	raw, err := c.Cookie(services.AccountsCookieName)
+	if err != nil {
+		return nil
 	}
+	ids := services.ParseAccountCookie(raw)
+	out := ids[:0:0]
+	for _, id := range ids {
+		if services.ValidateSession(id) != nil {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// establishSession 建立新会话并下发 Cookie（登录时调用）。
+// 多账户模式：
+//   - 旧主会话属于同一用户时轮换删除（防止同一账户重复登录堆积会话）；
+//   - 旧主会话属于其他用户时保留（支持一个浏览器切换多个账户）；
+//   - 新会话 ID 追加进多账户辅助列表（去重、FIFO 上限剔除）。
+func establishSession(c *gin.Context, userID uint) {
+	expires := time.Now().Add(services.SessionTTL)
+	ids := accountIDs(c)
+
+	if old, err := c.Cookie(services.SessionCookieName); err == nil && old != "" {
+		var oldSess models.UserSession
+		if err := database.DB.First(&oldSess, "id = ?", old).Error; err == nil && oldSess.UserID == userID {
+			// 同一账户重复登录：轮换旧会话，避免堆积
+			services.DeleteSession(old)
+		}
+	}
+
 	id, err := services.CreateSession(userID, c.ClientIP(), c.Request.UserAgent())
 	if err != nil {
 		return // 会话建立失败不阻断登录主流程
 	}
-	setSessionCookie(c, id, time.Now().Add(services.SessionTTL))
+	// 维护辅助列表：追加新会话（去重），FIFO 保持上限
+	kept := make([]string, 0, services.MaxSwitchAccounts)
+	for _, sid := range ids {
+		if sid == id {
+			continue
+		}
+		kept = append(kept, sid)
+	}
+	kept = append(kept, id)
+	if len(kept) > services.MaxSwitchAccounts {
+		kept = kept[len(kept)-services.MaxSwitchAccounts:]
+	}
+	setSessionCookie(c, id, expires)
+	setAccountsCookie(c, kept, expires)
 }
 
 // RevokeAllCredentials 一键吊销当前用户的全部登录凭证：
@@ -80,16 +147,43 @@ func RevokeAllCredentials(c *gin.Context) {
 		return
 	}
 	clearSessionCookie(c)
+	// 多账户辅助列表：仅移除属于当前用户的会话，其他账户保留（跨账户切换不受影响）
+	if ids := accountIDs(c); len(ids) > 0 {
+		kept := make([]string, 0, len(ids))
+		for _, sid := range ids {
+			var s models.UserSession
+			if err := database.DB.First(&s, "id = ?", sid).Error; err == nil {
+				if s.UserID == uid {
+					services.DeleteSession(sid)
+					continue
+				}
+			} else {
+				continue // 已失效直接移出
+			}
+			kept = append(kept, sid)
+		}
+		if len(kept) > 0 {
+			setAccountsCookie(c, kept, time.Now().Add(services.SessionTTL))
+		} else {
+			clearAccountsCookie(c)
+		}
+	}
 	utils.SuccessMsg(c, "已吊销全部登录凭证，请重新登录")
 }
 
-// Logout 退出登录：吊销 OIDC 会话并清除 Cookie（会话 Cookie 即凭据，无需 JWT）
+// Logout 退出登录：吊销 OIDC 会话并清除 Cookie（会话 Cookie 即凭据，无需 JWT）。
+// 多账户模式：仅移除当前会话，其他账户保留在切换列表中。
 // POST /api/auth/logout
 func Logout(c *gin.Context) {
 	if old, err := c.Cookie(services.SessionCookieName); err == nil && old != "" {
 		services.DeleteSession(old)
 	}
 	clearSessionCookie(c)
+	if ids := accountIDs(c); len(ids) > 0 {
+		setAccountsCookie(c, ids, time.Now().Add(services.SessionTTL))
+	} else {
+		clearAccountsCookie(c)
+	}
 	utils.SuccessMsg(c, "已退出登录")
 }
 

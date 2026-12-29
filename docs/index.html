@@ -204,7 +204,7 @@
   "qrcode": "" }
 </code><button class="copy-btn" onclick="copy(this)">复制</button></pre>
     <p>返回的 <code>url</code> 即为第三方授权地址（已附带一次性 <code>state</code>），目标站点直接 302 跳转即可。</p>
-    <p><strong>登录方式选择页与账号密码兜底（v1.8.2 起）</strong>：<code>type</code> 留空或传 <code>all</code> 时，平台返回登录方式选择页地址（<code>"ui":"select"</code>），页面按应用勾选的登录类型展示可用第三方渠道，并始终提供平台账号密码登录兜底；指定 <code>type</code> 但该渠道不可用时，失败响应附带 <code>fallback_url</code>（选择页地址），引导用户改用其他方式。选择页账号密码登录成功后同样 302 回跳 <code>redirect_uri</code>，携带的 <code>type</code> 为发起时的 <code>type</code>（未指定时为 <code>account</code>），<code>act=callback</code> 按该 <code>type</code> 兑换即可（<code>open_id</code> 形如 <code>uid_&lt;用户ID&gt;</code>）。REST 接口 <code>/api/v1/oauth/login</code> 行为一致（<code>type</code> 留空返回选择页地址，失败响应在 <code>data</code> 中附带 <code>fallback_url</code>）。</p>
+    <p><strong>登录方式选择页（v1.8.3 起）</strong>：<code>type</code> 留空或传 <code>all</code> 时返回选择页地址（<code>"ui":"select"</code>，列出应用勾选渠道 + 平台账号密码兜底）；指定 <code>type</code> 但渠道不可用时，失败响应附带 <code>fallback_url</code>。选择页账号密码登录成功后同样 302 回跳，<code>type</code> 为发起时的取值（未指定则为 <code>account</code>），按该 <code>type</code> 兑换即可（<code>open_id</code> 形如 <code>uid_&lt;用户ID&gt;</code>）。</p>
 
     <h3>2. 回调（由平台 302 跳回）</h3>
     <p>用户完成授权后，平台自动跳转到目标站点的 <code>redirect_uri</code>，并追加以下参数：</p>
@@ -301,7 +301,7 @@ sign = md5(原串)
     <p>用户授权完成后，平台 302 跳回 <code>redirect_uri</code>：</p>
     <pre><code>https://example.com/callback?type=gitee&amp;code=xxxx
 </code><button class="copy-btn" onclick="copy(this)">复制</button></pre>
-    <p><strong>登录方式选择页与账号密码兜底（v1.8.2 起）</strong>：<code>type</code> 留空或传 <code>all</code> 时返回登录方式选择页地址（<code>data.ui = "select"</code>，按应用勾选渠道展示第三方入口并提供账号密码兜底）；指定 <code>type</code> 但渠道不可用时，响应附带 <code>data.fallback_url</code> 供接入方引导兜底，失败时按 <code>code</code> 判断（失败响应仍为 <code>code:1</code>）。</p>
+    <p><strong>登录方式选择页（v1.8.3 起）</strong>：<code>type</code> 留空返回选择页地址（<code>data.ui = "select"</code>，含账号密码兜底）；渠道不可用时响应附带 <code>data.fallback_url</code>，失败响应仍为 <code>code:1</code>。行为与彩虹协议一致。</p>
 
     <h2>2. 换取用户信息</h2>
     <p><code>POST /api/v1/oauth/userinfo</code>，请求体（JSON）：</p>
@@ -446,8 +446,8 @@ sign = md5(原串)
       <tbody>
         <tr>
           <td>Android</td>
-          <td>Gradle 依赖（或直接下载 <a href="https://m2.1v.fit/releases/com/manjiuqi/oauthgo/core-android/1.8.2/core-android-1.8.2.aar">core-android-1.8.0.aar</a>）</td>
-          <td><code>com.manjiuqi.oauthgo:core-android:1.8.2</code></td>
+          <td>Gradle 依赖（或直接下载 <a href="https://m2.1v.fit/releases/com/manjiuqi/oauthgo/core-android/1.8.3/core-android-1.8.3.aar">core-android-1.8.0.aar</a>）</td>
+          <td><code>com.manjiuqi.oauthgo:core-android:1.8.3</code></td>
         </tr>
         <tr>
           <td>iOS</td>
@@ -456,7 +456,7 @@ sign = md5(原串)
         </tr>
         <tr>
           <td>HarmonyOS</td>
-          <td>ohpm：<code>ohpm install @manjiuqi/oauthgo-sdk@1.8.2</code>（核心产物由 CPF-KMP-CMP 工具链构建）</td>
+          <td>ohpm：<code>ohpm install @manjiuqi/oauthgo-sdk@1.8.3</code>（核心产物由 CPF-KMP-CMP 工具链构建）</td>
           <td><code>@manjiuqi/oauthgo-sdk</code></td>
         </tr>
       </tbody>
@@ -465,7 +465,7 @@ sign = md5(原串)
     <h2>Android 基本用法</h2>
     <pre><code>// 1) build.gradle.kts
 dependencies {
-    implementation("com.manjiuqi.oauthgo:core-android:1.8.2")  // 共享核心（Maven）
+    implementation("com.manjiuqi.oauthgo:core-android:1.8.3")  // 共享核心（Maven）
     // 复制仓库 sdk/android/oauthgo 目录获得平台便利层（Custom Tabs 集成）
 }
 

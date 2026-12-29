@@ -12,6 +12,8 @@ interface UserState {
   fetchUser: () => Promise<void>
   setUserInfo: (user: User) => void
   logout: () => void
+  /** 仅清除本地登录态（不吊销服务端会话）——「添加账户」跳登录页前使用，当前账户的会话保留在多账户列表中 */
+  clearLocalSession: () => void
 }
 
 export const useUserStore = create<UserState>((set) => ({
@@ -48,6 +50,10 @@ export const useUserStore = create<UserState>((set) => ({
   logout: () => {
     // 同步吊销服务端 OIDC 登录会话（尽力而为，失败不影响本地退出）
     http.post('/auth/logout').catch(() => {})
+    localStorage.removeItem('token')
+    set({ token: '', userInfo: null, initialized: true })
+  },
+  clearLocalSession: () => {
     localStorage.removeItem('token')
     set({ token: '', userInfo: null, initialized: true })
   }

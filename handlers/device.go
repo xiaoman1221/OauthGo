@@ -182,7 +182,8 @@ func devicePageHTML(userCode, appName, displayName, state, msg string, showConfi
 	b.WriteString(".sub{color:#71717a;font-size:13px;margin:0 0 18px}.code{font-size:24px;letter-spacing:2px;font-weight:600;font-family:ui-monospace,monospace}")
 	// 仅设备码输入框大写显示（配合服务端 NormalizeUserCode 规整），
 	// 用户名 / 密码等账号输入框保持原样，避免视觉上「把输入的字符全转大写」误导用户。
-	b.WriteString("input{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid #d4d4d8;border-radius:8px;font-size:14px;margin-bottom:8px}")
+	// 输入框字号 16px 起：小于 16px 会触发 iOS Safari 聚焦时自动放大页面（移动端体验问题）。
+	b.WriteString("input{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid #d4d4d8;border-radius:8px;font-size:16px;margin-bottom:8px}")
 	b.WriteString("#user_code{text-transform:uppercase}")
 	b.WriteString("button{width:100%;padding:10px 14px;border:none;border-radius:8px;background:#18181b;color:#fff;font-size:14px;cursor:pointer}")
 	b.WriteString("button.ghost{background:#fff;color:#18181b;border:1px solid #e4e4e7;margin-top:6px}button:disabled{opacity:.5;cursor:not-allowed}")
@@ -191,6 +192,8 @@ func devicePageHTML(userCode, appName, displayName, state, msg string, showConfi
 	b.WriteString("a.oauth{display:block;padding:10px 14px;border:1px solid #e4e4e7;border-radius:8px;background:#fff;color:#18181b;font-size:14px;text-align:center;text-decoration:none}")
 	b.WriteString("a.oauth:hover{border-color:#a1a1aa}")
 	b.WriteString(".divider{display:flex;align-items:center;gap:12px;margin:18px 0 4px;color:#a1a1aa;font-size:12px}.divider::before,.divider::after{content:\"\";flex:1;height:1px;background:#e4e4e7}")
+	// 移动端 / 小屏适配：收紧留白，避免卡片贴边或撑满
+	b.WriteString("@media (max-width:480px){body{padding:12px}.card{padding:20px}h1{font-size:17px}.code{font-size:22px}}")
 	b.WriteString("</style></head><body><div class=\"card\"><h1>设备登录确认</h1>")
 	b.WriteString("<p class=\"sub\">在桌面 / 移动应用中发起的登录请求正在等待你的确认。</p>")
 
@@ -357,8 +360,8 @@ func DeviceConfirm(c *gin.Context) {
 	b.WriteString("<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">")
 	b.WriteString("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
 	b.WriteString("<title>设备登录确认 · OauthGo</title></head>")
-	b.WriteString("<body style=\"font-family:system-ui;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f4f4f5;color:#18181b\">")
-	b.WriteString("<div style=\"background:#fff;border:1px solid #e4e4e7;border-radius:12px;padding:32px;max-width:420px\">")
+	b.WriteString("<body style=\"font-family:system-ui;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;box-sizing:border-box;background:#f4f4f5;color:#18181b\">")
+	b.WriteString("<div style=\"background:#fff;border:1px solid #e4e4e7;border-radius:12px;padding:24px;width:100%;max-width:420px\">")
 	b.WriteString("<h1 style=\"font-size:18px;margin:0 0 8px\">" + htmlEscape(msg) + "</h1>")
 	b.WriteString("<p style=\"color:#71717a;font-size:14px;margin:0\">本页面可以关闭。</p></div></body></html>")
 	c.String(http.StatusOK, b.String())

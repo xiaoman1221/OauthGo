@@ -137,6 +137,11 @@ func Setup() *gin.Engine {
 			auth.GET("/sessions", middleware.JWT(), handlers.ListSessions)
 			auth.DELETE("/sessions/:id", middleware.JWT(), handlers.RevokeSession)
 			auth.GET("/me", middleware.JWT(), handlers.Me)
+			// 多账户切换（凭 HttpOnly 多账户辅助 Cookie，无需 JWT）
+			auth.GET("/accounts", handlers.ListAccounts)
+			auth.POST("/accounts/switch", handlers.SwitchAccount)
+			auth.POST("/accounts/remove", handlers.RemoveAccount)
+			auth.POST("/accounts/clear-all", handlers.ClearAllAccounts)
 
 			// Passkey / WebAuthn
 			passkey := auth.Group("/passkey")
