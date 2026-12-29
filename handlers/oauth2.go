@@ -94,7 +94,7 @@ func AuthorizeOAuth2(c *gin.Context) {
 	// 原生平台（iOS / Android / HarmonyOS / PC）使用自定义 scheme 回跳时必须携带 PKCE
 	// （RFC 8252 §8.1）：授权码即使被拦截，缺少 verifier 也无法兑换令牌。
 	schemeRedirect := services.IsSchemeRedirectURI(redirectURI)
-	if schemeRedirect && !services.PlatformSupportsScheme(app.Platform) {
+	if schemeRedirect && !services.AppSupportsScheme(app) {
 		oauth2ErrorHTML(c, http.StatusBadRequest, "invalid_request", "该应用平台不支持 scheme 回跳，请使用 http(s) 回调地址")
 		return
 	}
@@ -361,6 +361,7 @@ func handleOAuthCallback(c *gin.Context, ctx services.OAuthCtx, providerName, pr
 	}
 	_ = services.RecordLogin(appID, appName, models.LoginRecord{
 		OpenID:    info.OpenID,
+		UnionID:   info.UnionID,
 		Nickname:  info.Nickname,
 		Avatar:    info.Avatar,
 		Platform:  providerName,
@@ -420,7 +421,7 @@ func TokenOAuth2(c *gin.Context) {
 		grantType := c.Request.Form.Get("grant_type")
 		ru := oauth2AuthParam(c, "redirect_uri", "redirect_url", "redirectUrl", "redirectUri", "callback_url")
 		publicOK := grantType == "authorization_code" &&
-			services.IsSchemeRedirectURI(ru) && services.PlatformSupportsScheme(app.Platform)
+			services.IsSchemeRedirectURI(ru) && services.AppSupportsScheme(app)
 		if !publicOK {
 			oauth2TokenAuthFailLog(c, "公共客户端未授权该 grant_type")
 			oauth2TokenError(c, http.StatusUnauthorized, "invalid_client", "客户端认证失败（原生应用请使用 scheme 回跳 + PKCE）")

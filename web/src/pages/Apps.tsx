@@ -21,13 +21,6 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
-import {
   Table,
   TableBody,
   TableCell,
@@ -71,10 +64,20 @@ const MODE_LABELS: Record<string, { label: string; variant: 'default' | 'seconda
   oauth2: { label: '仅OAuth2/OIDC', variant: 'outline' }
 }
 
+const PLATFORMS: { value: string; label: string }[] = [
+  { value: 'web', label: 'Web' },
+  { value: 'ios', label: 'iOS' },
+  { value: 'android', label: 'Android' },
+  { value: 'harmonyos', label: 'HarmonyOS' },
+  { value: 'pc', label: 'PC' }
+]
+
+const platformLabel = (p: string) => PLATFORMS.find((x) => x.value === p)?.label || p
+
 interface AppForm {
   id?: number
   name: string
-  platform: string
+  platforms: string[]
   mode: string
   types: string[]
   appid: string
@@ -90,7 +93,7 @@ interface AppForm {
 
 const emptyForm: AppForm = {
   name: '',
-  platform: 'web',
+  platforms: ['web'],
   mode: 'compat',
   types: [],
   appid: '',
@@ -192,7 +195,7 @@ export default function Apps() {
     setForm({
       id: row.id,
       name: row.name,
-      platform: row.platform,
+      platforms: row.platforms && row.platforms.length > 0 ? row.platforms : [row.platform || 'web'],
       mode: row.mode,
       types: row.types || [],
       appid: row.appid,
@@ -208,31 +211,35 @@ export default function Apps() {
     setDialogOpen(true)
   }
 
+  // 请求体：多平台 platforms 数组；platform 取首个兼容旧字段
+  const buildPayload = (regenerateKey = false) => ({
+    name: form.name.trim(),
+    platforms: form.platforms,
+    platform: form.platforms[0] || 'web',
+    mode: form.mode,
+    types: form.types,
+    domains: form.domains,
+    schemes: form.schemes,
+    redirect_uris: form.redirect_uris
+      .split(/\n/)
+      .map((s) => s.trim())
+      .filter(Boolean),
+    sample_params: parseSampleParams(form.sample_params),
+    enable_refresh: form.enable_refresh,
+    status: form.status,
+    regenerate_key: regenerateKey
+  })
+
   const onSave = async () => {
     if (!form.name.trim()) return toast.warning('请输入应用名称')
+    if (form.platforms.length === 0) return toast.warning('请至少选择一个平台')
     setSaving(true)
     try {
-      const payload = {
-        name: form.name.trim(),
-        platform: form.platform,
-        mode: form.mode,
-        types: form.types,
-        domains: form.domains,
-        schemes: form.schemes,
-        redirect_uris: form.redirect_uris
-          .split(/\n/)
-          .map((s) => s.trim())
-          .filter(Boolean),
-        sample_params: parseSampleParams(form.sample_params),
-        enable_refresh: form.enable_refresh,
-        status: form.status,
-        regenerate_key: form.regenerate_key
-      }
       if (form.id) {
-        const res = await appsApi.update(form.id, payload)
+        const res = await appsApi.update(form.id, buildPayload())
         setForm((f) => ({ ...f, app_key: res.app_key, regenerate_key: false }))
       } else {
-        await appsApi.create(payload)
+        await appsApi.create(buildPayload())
       }
       toast.success('保存成功')
       setDialogOpen(false)
@@ -248,22 +255,7 @@ export default function Apps() {
     if (!form.id) return
     setRegenerating(true)
     try {
-      const res = await appsApi.update(form.id, {
-        name: form.name,
-        platform: form.platform,
-        mode: form.mode,
-        types: form.types,
-        domains: form.domains,
-        schemes: form.schemes,
-        redirect_uris: form.redirect_uris
-          .split(/\n/)
-          .map((s) => s.trim())
-          .filter(Boolean),
-        sample_params: parseSampleParams(form.sample_params),
-        enable_refresh: form.enable_refresh,
-        status: form.status,
-        regenerate_key: true
-      })
+      const res = await appsApi.update(form.id, buildPayload(true))
       setForm((f) => ({ ...f, app_key: res.app_key, regenerate_key: false }))
       toast.success('AppKey 已重新生成')
       load()
@@ -405,12 +397,13 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
       />
 
       <div className="overflow-hidden rounded-md border border-border bg-card">
-        <Table className="min-w-[820px]">
+        <Table className="min-w-[900px]">
           <TableHeader>
             <TableRow>
               <TableHead className="w-14">ID</TableHead>
               <TableHead>名称</TableHead>
-              <TableHead className="w-20">平台</TableHead>
+              {isAdmin && <TableHead className="w-28">创建人</TableHead>}
+              <TableHead className="w-32">平台</TableHead>
               <TableHead className="w-28">模式</TableHead>
               <TableHead>AppID</TableHead>
               <TableHead>AppKey</TableHead>
@@ -422,7 +415,7 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
           <TableBody>
             {apps.length === 0 && (
               <TableRow>
-                <TableCell colSpan={9} className="h-24 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={isAdmin ? 10 : 9} className="h-24 text-center text-sm text-muted-foreground">
                   暂无应用，点击右上角「新建应用」开始接入。
                 </TableCell>
               </TableRow>
@@ -431,7 +424,22 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
               <TableRow key={app.id}>
                 <TableCell className="text-muted-foreground">{app.id}</TableCell>
                 <TableCell className="font-medium">{app.name}</TableCell>
-                <TableCell className="text-muted-foreground">{app.platform || '-'}</TableCell>
+                {isAdmin && (
+                  <TableCell className="text-muted-foreground">
+                    <span title={app.owner_id ? `#${app.owner_id}` : undefined}>
+                      {app.owner_name || (app.owner_id ? `#${app.owner_id}` : '-')}
+                    </span>
+                  </TableCell>
+                )}
+                <TableCell>
+                  <div className="flex flex-wrap gap-1">
+                    {(app.platforms && app.platforms.length > 0 ? app.platforms : [app.platform].filter(Boolean)).map((p) => (
+                      <Badge key={p} variant="outline" className="font-normal">
+                        {platformLabel(p)}
+                      </Badge>
+                    ))}
+                  </div>
+                </TableCell>
                 <TableCell>
                   <Badge variant={MODE_LABELS[app.mode]?.variant || 'outline'}>{MODE_LABELS[app.mode]?.label || app.mode}</Badge>
                 </TableCell>
@@ -535,38 +543,46 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
         </div>
       )}
 
-      {/* 创建/编辑弹窗 */}
+      {/* 创建/编辑弹窗：基础配置常显，回调白名单 / scheme / 示例参数等收进「高级参数」折叠区，收起态单屏无滚动 */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{form.id ? '编辑应用' : '新建应用'}</DialogTitle>
-            <DialogDescription>目标站点的基础信息与回调白名单配置。</DialogDescription>
+            <DialogDescription>基础信息与回调白名单。回调地址、示例参数等进阶配置在「高级参数」中。</DialogDescription>
           </DialogHeader>
 
-          <div className="grid gap-5">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label>名称 *</Label>
-                <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="目标站点名称" />
-              </div>
-              <div className="space-y-1.5">
-                <Label>平台</Label>
-                <Select value={form.platform} onValueChange={(v) => setForm({ ...form, platform: v })}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="选择平台" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="web">Web</SelectItem>
-                    <SelectItem value="ios">iOS</SelectItem>
-                    <SelectItem value="android">Android</SelectItem>
-                    <SelectItem value="harmonyos">HarmonyOS</SelectItem>
-                    <SelectItem value="pc">PC</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+          <div className="grid gap-4">
+            <div className="space-y-1.5">
+              <Label>名称 *</Label>
+              <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="目标站点名称" />
             </div>
 
-            {form.platform !== 'web' && form.mode === 'rainbow' && (
+            <div className="space-y-2">
+              <Label>服务平台（可多选）</Label>
+              <div className="flex flex-wrap gap-x-5 gap-y-2 rounded-md border border-border px-3 py-2.5">
+                {PLATFORMS.map((p) => (
+                  <label key={p.value} className="flex cursor-pointer items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={form.platforms.includes(p.value)}
+                      onCheckedChange={(checked) =>
+                        setForm({
+                          ...form,
+                          platforms: checked
+                            ? [...form.platforms, p.value]
+                            : form.platforms.filter((x) => x !== p.value)
+                        })
+                      }
+                    />
+                    {p.label}
+                  </label>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                一个应用可同时服务多个平台（如 Web + Android 混合站点）。彩虹协议仅限 Web；移动端 / PC 需登记自定义 Scheme。
+              </p>
+            </div>
+
+            {form.mode === 'rainbow' && !form.platforms.includes('web') && (
               <p className="text-xs text-destructive">彩虹聚合协议仅支持 Web 平台，移动端 / PC 请选择 rest 或 oauth2 模式。</p>
             )}
 
@@ -595,21 +611,21 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
 
             <div className="space-y-2">
               <Label>登录类型</Label>
-              <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 accent-foreground"
-                  checked={allTypesSelected}
-                  ref={(el) => {
-                    if (el) el.indeterminate = allTypesIndeterminate
-                  }}
-                  onChange={(e) =>
-                    setForm({ ...form, types: e.target.checked ? providerOptions.map((p) => p.name) : [] })
-                  }
-                />
-                全选
-              </label>
-              <div className="flex flex-wrap gap-x-5 gap-y-2 rounded-md border border-border p-3">
+              <div className="flex flex-wrap gap-x-5 gap-y-2 rounded-md border border-border px-3 py-2.5">
+                <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-foreground"
+                    checked={allTypesSelected}
+                    ref={(el) => {
+                      if (el) el.indeterminate = allTypesIndeterminate
+                    }}
+                    onChange={(e) =>
+                      setForm({ ...form, types: e.target.checked ? providerOptions.map((p) => p.name) : [] })
+                    }
+                  />
+                  全选
+                </label>
                 {providerOptions.length === 0 && <span className="text-sm text-muted-foreground">暂无可选登录渠道</span>}
                 {providerOptions.map((p) => (
                   <label key={p.name} className="flex cursor-pointer items-center gap-2 text-sm">
@@ -634,7 +650,7 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
             {form.id ? (
               <div className="space-y-2">
                 <Separator />
-                <div className="space-y-3">
+                <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label>AppID</Label>
                     <div className="flex gap-2">
@@ -655,9 +671,9 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
                         {regenerating ? '生成中…' : '重新生成'}
                       </Button>
                     </div>
-                    <p className="text-xs text-muted-foreground">重新生成后旧 AppKey 立即失效，请同步更新目标站点配置。</p>
                   </div>
                 </div>
+                <p className="text-xs text-muted-foreground">重新生成后旧 AppKey 立即失效，请同步更新目标站点配置。</p>
               </div>
             ) : (
               <Alert variant="info">
@@ -666,100 +682,6 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
               </Alert>
             )}
 
-            <div className="space-y-2">
-              <Separator />
-              <div className="space-y-1.5">
-                <Label>回调白名单域名</Label>
-                <Textarea
-                  value={form.domains}
-                  onChange={(e) => setForm({ ...form, domains: e.target.value })}
-                  rows={4}
-                  placeholder={'example.com\nwww.example.com'}
-                />
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  每个域名一行（可含子域名）。redirect_uri 的域名等于白名单域名或其子域名时允许回跳，区分子域名（彩虹/REST 协议使用）。
-                </p>
-              </div>
-
-              {form.platform !== 'web' && (
-                <div className="space-y-1.5">
-                  <Label>自定义 Scheme</Label>
-                  <Textarea
-                    value={form.schemes}
-                    onChange={(e) => setForm({ ...form, schemes: e.target.value })}
-                    rows={2}
-                    placeholder={'myapp\ncom.example.app'}
-                  />
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    每行一个 scheme（不含 ://，字母开头）。登录完成后服务端 302 到
-                    <code className="mx-1">{`scheme://oauth/callback?type=...&code=...`}</code>
-                    唤起 App，App 从回跳 URL 中取 code 换取用户信息。iOS / Android / HarmonyOS / PC 必填，PC 设备码登录可留空。
-                  </p>
-                </div>
-              )}
-
-              <div className="space-y-1.5">
-                <Label>OAuth2/OIDC 回调地址</Label>
-                <Textarea
-                  value={form.redirect_uris}
-                  onChange={(e) => setForm({ ...form, redirect_uris: e.target.value })}
-                  rows={3}
-                  placeholder={form.platform === 'web' ? 'https://example.com/oauth/callback' : 'https://example.com/oauth/callback\nmyapp://oauth/callback'}
-                />
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  每行一个完整回调地址（按 scheme+host+path 匹配，忽略 query，故接入方在回跳地址上追加动态参数也能通过）。接入标准 OAuth2 / OIDC（authorization code flow）时必填；移动端 / PC 可填已登记 scheme 的
-                  <code className="mx-1">scheme://</code>地址（此时必须使用 PKCE）。
-                </p>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label>接入示例参数</Label>
-                <Textarea
-                  value={form.sample_params}
-                  onChange={(e) => setForm({ ...form, sample_params: e.target.value })}
-                  rows={3}
-                  placeholder={'state=YOUR_STATE\napp_id=FT20260923XWAIGM'}
-                />
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  每行一个 <code>key=value</code>。接入方自带的参数样例（如 WPS SSO 的 app_id / oauth_state / state），仅用于生成下方接入文档中的示例地址，不参与任何校验。留空则用默认示例值。
-                </p>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label>OIDC Discovery URL（自动发现）</Label>
-                <div className="flex gap-2">
-                  <Input
-                    value={form.id ? (rowById(form.id)?.oidc_discovery_url || '') : ''}
-                    readOnly
-                    className="font-mono text-xs"
-                    placeholder="保存后自动生成"
-                  />
-                  <Button
-                    variant="outline"
-                    onClick={() => rowById(form.id)?.oidc_discovery_url && copy(rowById(form.id)!.oidc_discovery_url)}
-                  >
-                    复制
-                  </Button>
-                </div>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  供 oidc-client / Keycloak 等 SDK 配置（issuer 地址即本站 HOST）。
-                </p>
-              </div>
-
-              <div className="flex items-center justify-between">
-                <Label>签发刷新令牌</Label>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm text-muted-foreground">
-                    {form.enable_refresh ? '允许 refresh_token 轮换' : '不签发 refresh_token'}
-                  </span>
-                  <Switch
-                    checked={form.enable_refresh}
-                    onCheckedChange={(v) => setForm({ ...form, enable_refresh: v })}
-                  />
-                </div>
-              </div>
-            </div>
-
             <div className="flex items-center justify-between">
               <Label>状态</Label>
               <div className="flex items-center gap-2">
@@ -767,6 +689,106 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
                 <Switch checked={form.status === 1} onCheckedChange={(v) => setForm({ ...form, status: v ? 1 : 0 })} />
               </div>
             </div>
+
+            {/* 高级参数：进阶回调 / 文档示例配置，默认收起 */}
+            <details className="group rounded-md border border-border" open={false}>
+              <summary className="flex cursor-pointer select-none items-center justify-between px-3 py-2.5 text-sm font-medium [&::-webkit-details-marker]:hidden">
+                <span>高级参数</span>
+                <span className="text-xs font-normal text-muted-foreground group-open:hidden">回调白名单 / Scheme / 示例参数</span>
+              </summary>
+              <div className="space-y-3 border-t border-border px-3 pb-3 pt-3">
+                <div className="space-y-1.5">
+                  <Label>回调白名单域名</Label>
+                  <Textarea
+                    value={form.domains}
+                    onChange={(e) => setForm({ ...form, domains: e.target.value })}
+                    rows={3}
+                    placeholder={'example.com\nwww.example.com'}
+                  />
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    每个域名一行（可含子域名）。redirect_uri 的域名等于白名单域名或其子域名时允许回跳，区分子域名（彩虹/REST 协议使用）。
+                  </p>
+                </div>
+
+                {form.platforms.some((p) => p !== 'web') && (
+                  <div className="space-y-1.5">
+                    <Label>自定义 Scheme</Label>
+                    <Textarea
+                      value={form.schemes}
+                      onChange={(e) => setForm({ ...form, schemes: e.target.value })}
+                      rows={2}
+                      placeholder={'myapp\ncom.example.app'}
+                    />
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      每行一个 scheme（不含 ://，字母开头）。登录完成后服务端 302 到
+                      <code className="mx-1">{`scheme://oauth/callback?type=...&code=...`}</code>
+                      唤起 App，App 从回跳 URL 中取 code 换取用户信息。iOS / Android / HarmonyOS / PC 必填，PC 设备码登录可留空。
+                    </p>
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <Label>OAuth2/OIDC 回调地址</Label>
+                  <Textarea
+                    value={form.redirect_uris}
+                    onChange={(e) => setForm({ ...form, redirect_uris: e.target.value })}
+                    rows={3}
+                    placeholder={form.platforms.some((p) => p !== 'web') ? 'https://example.com/oauth/callback\nmyapp://oauth/callback' : 'https://example.com/oauth/callback'}
+                  />
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    每行一个完整回调地址（按 scheme+host+path 匹配，忽略 query，故接入方在回跳地址上追加动态参数也能通过）。接入标准 OAuth2 / OIDC（authorization code flow）时必填；移动端 / PC 可填已登记 scheme 的
+                    <code className="mx-1">scheme://</code>地址（此时必须使用 PKCE）。
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>接入示例参数</Label>
+                  <Textarea
+                    value={form.sample_params}
+                    onChange={(e) => setForm({ ...form, sample_params: e.target.value })}
+                    rows={2}
+                    placeholder={'state=YOUR_STATE\napp_id=FT20260923XWAIGM'}
+                  />
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    每行一个 <code>key=value</code>。接入方自带的参数样例（如 WPS SSO 的 app_id / oauth_state / state），仅用于生成接入文档中的示例地址，不参与任何校验。留空则用默认示例值。
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>OIDC Discovery URL（自动发现）</Label>
+                  <div className="flex gap-2">
+                    <Input
+                      value={form.id ? (rowById(form.id)?.oidc_discovery_url || '') : ''}
+                      readOnly
+                      className="font-mono text-xs"
+                      placeholder="保存后自动生成"
+                    />
+                    <Button
+                      variant="outline"
+                      onClick={() => rowById(form.id)?.oidc_discovery_url && copy(rowById(form.id)!.oidc_discovery_url)}
+                    >
+                      复制
+                    </Button>
+                  </div>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    供 oidc-client / Keycloak 等 SDK 配置（issuer 地址即本站 HOST）。
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <Label>签发刷新令牌</Label>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-muted-foreground">
+                      {form.enable_refresh ? '允许 refresh_token 轮换' : '不签发 refresh_token'}
+                    </span>
+                    <Switch
+                      checked={form.enable_refresh}
+                      onCheckedChange={(v) => setForm({ ...form, enable_refresh: v })}
+                    />
+                  </div>
+                </div>
+              </div>
+            </details>
           </div>
 
           <DialogFooter>

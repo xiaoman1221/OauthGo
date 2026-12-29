@@ -34,8 +34,9 @@ func (p *QQProvider) GetUserInfo(code string) (*UserInfo, error) {
 		return nil, fmt.Errorf("QQ 获取 access_token 失败: %s", raw)
 	}
 
-	// 获取 openid（JSONP 格式）
-	meURL := fmt.Sprintf("https://graph.qq.com/oauth2.0/me?access_token=%s", url.QueryEscape(accessToken))
+	// 获取 openid / unionid（getUnionId：同一开发者主体下 unionid 不随 AppID 变化）
+	// unionid=1 显式要求返回 unionid（QQ 互联 getUnionId 接口约定）
+	meURL := fmt.Sprintf("https://graph.qq.com/oauth2.0/me?access_token=%s&unionid=1", url.QueryEscape(accessToken))
 	meRaw, err := getText(meURL)
 	if err != nil {
 		return nil, err
@@ -51,6 +52,11 @@ func (p *QQProvider) GetUserInfo(code string) (*UserInfo, error) {
 	}
 	if err := json.Unmarshal([]byte(meJSON), &me); err != nil {
 		return nil, err
+	}
+	// 账号唯一标识必须使用 unionid：openid 在更换 AppID 后会变化，导致同一用户被识别为新用户。
+	// QQ 互联应用需具备 unionid 权限（2019-04 之后新建应用默认具备，老应用需在互联平台申请）。
+	if me.UnionID == "" {
+		return nil, fmt.Errorf("QQ 未返回 unionid，请在 QQ 互联平台为应用开通 unionid 权限（老应用需重新申请），否则无法保证账号标识跨应用稳定")
 	}
 
 	userURL := fmt.Sprintf(

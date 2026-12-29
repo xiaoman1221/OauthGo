@@ -85,6 +85,8 @@ make                   # 一键构建前端 + 后端（等价于 bash build.sh�
 | `DB_PATH` | SQLite 数据库文件路径 | `data.db` |
 | `TRUSTED_PROXIES` | 可信代理 CIDR（逗号分隔）；反向代理部署时配置，默认不信任任何代理（防伪造 IP） | 空 |
 
+> **反向代理与登录 IP 记录**：Nginx / Caddy / 宝塔等反代部署时，请务必配置 `TRUSTED_PROXIES`（如 `127.0.0.1` 或内网网段）。配置后 Gin 会识别 `X-Forwarded-For` / `X-Real-IP` 头，登录记录记录真实客户端 IP；未配置时所有登录 IP 都会是代理地址（如 `127.0.0.1`），且伪造该头无法冒充他人 IP。
+
 ### 默认账号
 
 首次运行自动创建管理员账号 `admin`，**密码随机生成并只在首次启动的日志里打印一次**：
@@ -125,7 +127,7 @@ make                   # 一键构建前端 + 后端（等价于 bash build.sh�
 | iOS / Android / HarmonyOS | 自定义 scheme 回跳（应用登记 scheme，服务端 302 到 `scheme://oauth/callback?...` 唤起 App） | REST / OAuth2-OIDC（scheme 回跳强制 PKCE） |
 | PC | 设备码（浏览器输 `user_code` 或点 `verification_uri_complete`）为主；登记 scheme 后也支持 scheme 唤起 | OAuth2-OIDC（设备码 grant）/ REST |
 
-多端 SDK 采用 **Kotlin Multiplatform 共享核心** 架构：协议编排（签名 / PKCE / JSON / 设备码状态机）全部在共享核心 `com.manjiuqi.oauthgo:core`（v1.8.0 起发布至 Maven 仓库 https://m2.1v.fit/releases，`core` / `core-android` / `core-iosarm64` 等 artifact），iOS（Swift Package）、Android（Gradle 库）、HarmonyOS（HAR）为各平台薄壳层（浏览器会话 / HTTP 传输 / 安全随机数 / 线程模型）。应用管理页提供「多端接入 SDK」下载卡片；接入文档见「服务文档 → SDK 接入」。移动端推荐 OAuth2 + PKCE 公共客户端（免密、无内嵌 AppKey）；REST 签名模式作为兼容路径。
+多端 SDK 采用 **Kotlin Multiplatform 共享核心** 架构：协议编排（签名 / PKCE / JSON / 设备码状态机）全部在共享核心 `com.manjiuqi.oauthgo:core`（v1.8.1 起发布至 Maven 仓库 https://m2.1v.fit/releases，`core` / `core-android` / `core-iosarm64` 等 artifact），iOS（Swift Package）、Android（Gradle 库）、HarmonyOS（HAR）为各平台薄壳层（浏览器会话 / HTTP 传输 / 安全随机数 / 线程模型）。应用管理页提供「多端接入 SDK」下载卡片；接入文档见「服务文档 → SDK 接入」。移动端推荐 OAuth2 + PKCE 公共客户端（免密、无内嵌 AppKey）；REST 签名模式作为兼容路径。
 
 ## 目标站点接入
 

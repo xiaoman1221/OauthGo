@@ -563,8 +563,12 @@ func TestLoginRecordAccountLabel(t *testing.T) {
 	user, token := testUser(t)
 	app := seedOwnedApp(t, user.ID)
 	database.DB.Create(&models.LoginRecord{
-		AppID: app.ID, AppName: "测试站", OpenID: "qq-openid-001", Nickname: "QQ用户",
+		AppID: app.ID, AppName: "测试站", OpenID: "qq-openid-001", UnionID: "qq-union-001", Nickname: "QQ用户",
 		Platform: "qq", IP: "1.2.3.4", Status: 1, UserAgent: "Mozilla/5.0",
+	})
+	database.DB.Create(&models.LoginRecord{
+		AppID: app.ID, AppName: "测试站", OpenID: "qq-legacy-003", Nickname: "存量QQ用户",
+		Platform: "qq", IP: "1.2.3.4", Status: 1,
 	})
 	database.DB.Create(&models.LoginRecord{
 		AppID: app.ID, AppName: "测试站", OpenID: "wx-openid-002", Nickname: "微信用户",
@@ -611,8 +615,12 @@ func TestLoginRecordAccountLabel(t *testing.T) {
 	}
 
 	qq := findByOpenID("qq-openid-001")
-	if qq == nil || labelOf(qq) != "QQ号" || valueOf(qq) != "qq-openid-001" {
-		t.Fatalf("QQ 记录用户名展示异常: %v", qq)
+	if qq == nil || labelOf(qq) != "QQ UnionID" || valueOf(qq) != "qq-union-001" {
+		t.Fatalf("QQ 记录应展示 unionid: %v", qq)
+	}
+	legacy := findByOpenID("qq-legacy-003")
+	if legacy == nil || labelOf(legacy) != "QQ UnionID" || valueOf(legacy) != "qq-legacy-003" {
+		t.Fatalf("存量 QQ 记录（无 unionid）应回退展示 openid: %v", legacy)
 	}
 	wx := findByOpenID("wx-openid-002")
 	if wx == nil || labelOf(wx) != "OpenID" || valueOf(wx) != "wx-openid-002" {

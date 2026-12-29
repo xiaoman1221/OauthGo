@@ -8,6 +8,7 @@ type LoginRecord struct {
 	AppID     uint      `json:"app_id"`
 	AppName   string    `gorm:"size:128" json:"app_name"`
 	OpenID    string    `gorm:"size:128;index" json:"open_id"`
+	UnionID   string    `gorm:"size:128" json:"union_id"` // 第三方主体级唯一标识（如 QQ unionid，换 AppID 不变）
 	Username  string    `gorm:"size:128" json:"username"`
 	Nickname  string    `gorm:"size:128" json:"nickname"`
 	Avatar    string    `gorm:"size:255" json:"avatar"`

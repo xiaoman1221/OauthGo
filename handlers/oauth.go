@@ -378,6 +378,7 @@ func handleAppCallback(c *gin.Context, session services.AppSession, providerCode
 	displayName := app.Name
 	_ = services.RecordLogin(app.ID, displayName, models.LoginRecord{
 		OpenID:   info.OpenID,
+		UnionID:  info.UnionID,
 		Nickname: info.Nickname,
 		Avatar:   info.Avatar,
 		// platform 统一记录 provider 名（session.Type 只是接入方使用的彩虹类型名，
@@ -436,6 +437,7 @@ func finishLogin(c *gin.Context, providerName string, info *providers.UserInfo) 
 	// 用户中心直登不经过 App，App 名留空（展示为 NULL）
 	_ = services.RecordLogin(0, "", models.LoginRecord{
 		OpenID:    info.OpenID,
+		UnionID:   info.UnionID,
 		Nickname:  info.Nickname,
 		Avatar:    info.Avatar,
 		Platform:  providerName,

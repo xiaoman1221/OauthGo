@@ -57,6 +57,78 @@ func ValidPlatform(p string) bool {
 	return platformSet[p]
 }
 
+// ValidPlatforms 校验平台集合：至少一项且全部合法，去空格去重
+func ValidPlatforms(list []string) ([]string, bool) {
+	out := make([]string, 0, len(list))
+	seen := map[string]bool{}
+	for _, p := range list {
+		p = strings.TrimSpace(p)
+		if p == "" || seen[p] {
+			continue
+		}
+		if !platformSet[p] {
+			return nil, false
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	if len(out) == 0 {
+		return nil, false
+	}
+	return out, true
+}
+
+// AppPlatforms 读取应用服务平台集合；存量数据（platforms 为空）回退为单平台 [platform]
+func AppPlatforms(app *models.App) []string {
+	var list []string
+	if app.Platforms != "" {
+		_ = json.Unmarshal([]byte(app.Platforms), &list)
+	}
+	if len(list) == 0 && app.Platform != "" {
+		list = []string{app.Platform}
+	}
+	return list
+}
+
+// AppSupportsScheme 应用（任一平台）是否支持 scheme:// 回跳
+func AppSupportsScheme(app *models.App) bool {
+	for _, p := range AppPlatforms(app) {
+		if schemePlatforms[p] {
+			return true
+		}
+	}
+	return false
+}
+
+// AppSupportsRainbow 应用（任一平台）是否支持彩虹协议（协议强依赖网页跳转，仅 Web）
+func AppSupportsRainbow(app *models.App) bool {
+	for _, p := range AppPlatforms(app) {
+		if rainbowPlatforms[p] {
+			return true
+		}
+	}
+	return false
+}
+
+// AppHasNonWebPlatform 应用是否包含非 Web 平台（决定 scheme 登记是否必填）
+func AppHasNonWebPlatform(app *models.App) bool {
+	for _, p := range AppPlatforms(app) {
+		if p != PlatformWeb {
+			return true
+		}
+	}
+	return false
+}
+
+// PlatformsToJSON 平台集合 → JSON 存储
+func PlatformsToJSON(list []string) string {
+	if list == nil {
+		list = []string{}
+	}
+	b, _ := json.Marshal(list)
+	return string(b)
+}
+
 // PlatformSupportsScheme 平台是否支持 scheme:// 回跳
 func PlatformSupportsScheme(p string) bool {
 	return schemePlatforms[p]
@@ -114,12 +186,12 @@ func IsSchemeRedirectURI(redirectURI string) bool {
 }
 
 // ValidSchemeRedirect 校验自定义 scheme 回调地址：
-//   - 平台必须支持 scheme 回跳（iOS / Android / HarmonyOS / PC）；
+//   - 应用平台集合须包含支持 scheme 回跳的平台（iOS / Android / HarmonyOS / PC）；
 //   - scheme 必须已登记在应用的白名单内。
 //
 // 落点 path 不做限制：scheme 只能把用户带回本 App，登记 scheme 即授权其全部回跳路径。
 func ValidSchemeRedirect(app *models.App, redirectURI string) bool {
-	if !PlatformSupportsScheme(app.Platform) {
+	if !AppSupportsScheme(app) {
 		return false
 	}
 	u, err := url.Parse(strings.TrimSpace(redirectURI))
@@ -380,7 +452,8 @@ func QueryUserBySocialUID(appID, typeName, socialUID string) (*models.LoginRecor
 		return nil, errors.New("应用不存在")
 	}
 
-	q := database.DB.Where("app_id = ? AND open_id = ?", app.ID, socialUID)
+	q := database.DB.Where("app_id = ? AND (open_id = ? OR union_id = ?)", app.ID, socialUID, socialUID)
+	// union_id 匹配保证跨 AppID 稳定（QQ unionid），open_id 匹配兼容存量接入方传 openid 查询
 	// 彩虹协议 act=query 携带 type（登录类型），按其精确过滤，避免不同渠道 openid 撞库串号。
 	// 登录记录的 platform 列历史上存过彩虹类型名（wx）与 provider 名（wechat）两种值，
 	// 这里同时匹配两者以兼容存量数据。

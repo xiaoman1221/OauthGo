@@ -16,10 +16,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      # 签名 / 加密 / JSON 解析与服务端 Go 实现逐字节对齐（黄金向量回归）
-      - name: 单元测试 + Android AAR 编译
+      # 签名 / 加密 / JSON 解析与服务端 Go 实现逐字节对齐（黄金向量回归）；
+      # Android AAR 的编译验证由 SDK Android 工作流覆盖（includeBuild 联动 core 源码）
+      - name: 单元测试
         working-directory: sdk/core
-        run: gradle --no-daemon jvmTest assembleDebug
+        run: gradle --no-daemon jvmTest
   native:
     # iOS 框架编译验证（macOS 才有 Kotlin/Native iOS 工具链）
     runs-on: macos-latest

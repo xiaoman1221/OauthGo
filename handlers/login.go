@@ -17,7 +17,9 @@ import (
 func platformAccountLabel(platform string) string {
 	switch platform {
 	case "qq":
-		return "QQ号"
+		// QQ 账号唯一标识为 unionid（getUnionId 获取，同一开发者主体下不随 AppID 变化）；
+		// 老记录（unionid 权限开通前）回退展示 openid，由 loginAccountLabelValue 处理
+		return "QQ UnionID"
 	case "wechat", "wechat_miniprogram":
 		return "OpenID"
 	case "weibo":
@@ -44,10 +46,14 @@ func platformAccountLabel(platform string) string {
 }
 
 // loginAccountLabelValue 返回登录记录账号的展示标签与值
-// 有用户名（如 CSV 导入）时优先显示用户名，否则按登录方式显示对应的标识
+// 有用户名（如 CSV 导入）时优先显示用户名；QQ 优先展示 unionid（存量记录无 unionid 时回退 openid），
+// 其余登录方式按标识展示 open_id
 func loginAccountLabelValue(r models.LoginRecord) (string, string) {
 	if r.Username != "" {
 		return "用户名", r.Username
+	}
+	if r.Platform == "qq" && r.UnionID != "" {
+		return platformAccountLabel(r.Platform), r.UnionID
 	}
 	return platformAccountLabel(r.Platform), r.OpenID
 }

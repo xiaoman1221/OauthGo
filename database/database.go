@@ -1,6 +1,7 @@
 package database
 
 import (
+	"encoding/json"
 	"log"
 	"strings"
 
@@ -61,11 +62,28 @@ func migrate() {
 	}
 	dropLegacyIndexes()
 	backfillAppCredentials()
+	backfillAppPlatforms()
 	if !hasPasswordSetCol {
 		backfillUserProfile()
 	}
 	if !hasDomainsCol {
 		backfillAppDomains()
+	}
+}
+
+// backfillAppPlatforms 为存量应用回填多平台字段：platforms 为空时取 [platform]。
+func backfillAppPlatforms() {
+	var apps []models.App
+	if err := DB.Where("platforms IS NULL OR platforms = '' OR platforms = 'null'").Find(&apps).Error; err != nil {
+		return
+	}
+	for i := range apps {
+		list := []string{}
+		if apps[i].Platform != "" {
+			list = append(list, apps[i].Platform)
+		}
+		b, _ := json.Marshal(list)
+		DB.Model(&apps[i]).Update("platforms", string(b))
 	}
 }
 

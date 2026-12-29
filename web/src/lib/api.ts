@@ -51,7 +51,9 @@ export interface User {
 export interface App {
   id: number
   owner_id: number
+  owner_name?: string
   name: string
+  platforms: string[]
   platform: string
   appid: string
   app_key: string
@@ -73,6 +75,7 @@ export interface LoginRecord {
   app_id: number
   app_name: string
   open_id: string
+  union_id: string
   username: string
   nickname: string
   avatar: string

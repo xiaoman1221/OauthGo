@@ -18,7 +18,8 @@ import (
 // AppRequest 应用创建/更新请求
 type AppRequest struct {
 	Name          string            `json:"name" binding:"required"`
-	Platform      string            `json:"platform"`                       // web / ios / android / harmonyos / pc
+	Platforms     []string          `json:"platforms"`                      // 服务平台集合（web / ios / android / harmonyos / pc，可多选）
+	Platform      string            `json:"platform"`                       // 兼容字段：platforms 为空时作为唯一平台
 	Mode          string            `json:"mode"`                           // rainbow / rest / oauth2 / compat
 	Types         []string          `json:"types"`                          // 登录渠道白名单
 	Domains       string            `json:"domains"`                        // Web 回调白名单域名
@@ -30,7 +31,7 @@ type AppRequest struct {
 	Status        *int              `json:"status"`
 }
 
-// appView 应用输出（types 解析为数组）
+// appView 应用输出（types/platforms 解析为数组）
 func appView(app *models.App) gin.H {
 	var types []string
 	_ = json.Unmarshal([]byte(app.Types), &types)
@@ -47,11 +48,17 @@ func appView(app *models.App) gin.H {
 	if sampleParams == nil {
 		sampleParams = map[string]string{}
 	}
+	platforms := services.AppPlatforms(app)
+	platform := app.Platform
+	if len(platforms) > 0 {
+		platform = platforms[0]
+	}
 	return gin.H{
 		"id":             app.ID,
 		"owner_id":       app.OwnerID,
 		"name":           app.Name,
-		"platform":       app.Platform,
+		"platforms":      platforms,
+		"platform":       platform,
 		"appid":          app.AppID,
 		"app_key":        app.AppKey,
 		"mode":           app.Mode,
@@ -69,16 +76,58 @@ func appView(app *models.App) gin.H {
 	}
 }
 
+// ownersView 批量查询应用创建人（id → #ID / 昵称），供管理员端展示
+func ownersView(apps []models.App) map[uint]gin.H {
+	ids := make([]uint, 0, len(apps))
+	seen := map[uint]bool{}
+	for _, a := range apps {
+		if a.OwnerID != 0 && !seen[a.OwnerID] {
+			seen[a.OwnerID] = true
+			ids = append(ids, a.OwnerID)
+		}
+	}
+	out := map[uint]gin.H{}
+	if len(ids) == 0 {
+		return out
+	}
+	var users []models.User
+	if err := database.DB.Where("id IN (?)", ids).Find(&users).Error; err != nil {
+		return out
+	}
+	for _, u := range users {
+		name := u.Nickname
+		if name == "" {
+			name = u.Username
+		}
+		out[u.ID] = gin.H{"id": u.ID, "name": name, "username": u.Username}
+	}
+	return out
+}
+
 // validateAppReq 校验并规整应用请求
 func validateAppReq(req *AppRequest) string {
 	if req.Name == "" {
 		return "应用名称不能为空"
 	}
-	if req.Platform == "" {
-		req.Platform = services.PlatformWeb
+	// 多平台：platforms 优先；兼容旧客户端仅传 platform 单值
+	if len(req.Platforms) == 0 && req.Platform != "" {
+		req.Platforms = []string{req.Platform}
 	}
-	if !services.ValidPlatform(req.Platform) {
-		return "平台不合法（web / ios / android / harmonyos / pc）"
+	platforms, ok := services.ValidPlatforms(req.Platforms)
+	if !ok {
+		req.Platforms = []string{services.PlatformWeb}
+		platforms = req.Platforms
+	}
+	req.Platforms = platforms
+	req.Platform = platforms[0]
+	hasNonWeb := false
+	supportsRainbow := false
+	for _, p := range platforms {
+		if p != services.PlatformWeb {
+			hasNonWeb = true
+		} else {
+			supportsRainbow = true
+		}
 	}
 	if req.Mode == "" {
 		req.Mode = services.ModeCompat
@@ -89,11 +138,11 @@ func validateAppReq(req *AppRequest) string {
 	}
 	// 彩虹协议强依赖网页跳转与域名白名单，仅 Web 平台可用；
 	// 移动端 / PC 走 REST / OAuth2（含设备码）协议。
-	if req.Mode == services.ModeRainbow && !services.PlatformSupportsRainbow(req.Platform) {
+	if req.Mode == services.ModeRainbow && !supportsRainbow {
 		return "彩虹协议仅支持 Web 平台，移动端 / PC 请选择 rest / oauth2 模式"
 	}
-	// 非 Web 平台必须登记至少一个自定义 scheme（PC 设备码可不依赖 scheme，但登记后支持 scheme 唤起）
-	if req.Platform != services.PlatformWeb {
+	// 包含非 Web 平台时必须登记至少一个自定义 scheme（PC 设备码可不依赖 scheme，但登记后支持 scheme 唤起）
+	if hasNonWeb {
 		if normalized, msg := services.NormalizeSchemes(req.Schemes); msg != "" {
 			return msg
 		} else if normalized == "" {
@@ -107,7 +156,7 @@ func validateAppReq(req *AppRequest) string {
 	for _, u := range req.RedirectURIs {
 		if services.IsSchemeRedirectURI(u) {
 			// scheme 回调：scheme 必须已登记在应用 scheme 白名单中
-			tmp := models.App{Platform: req.Platform, Schemes: req.Schemes}
+			tmp := models.App{Platforms: services.PlatformsToJSON(platforms), Platform: req.Platform, Schemes: req.Schemes}
 			if !services.ValidSchemeRedirect(&tmp, u) {
 				return "scheme 回调地址的 scheme 未在白名单中登记: " + u
 			}
@@ -186,7 +235,7 @@ func sampleParamsToJSON(params map[string]string) string {
 	return string(b)
 }
 
-// ListApps 应用列表
+// ListApps 应用列表（管理员附创建人信息）
 func ListApps(c *gin.Context) {
 	var apps []models.App
 	if isAdmin(c) {
@@ -200,9 +249,19 @@ func ListApps(c *gin.Context) {
 			return
 		}
 	}
+	owners := map[uint]gin.H{}
+	if isAdmin(c) {
+		owners = ownersView(apps)
+	}
 	result := make([]gin.H, 0, len(apps))
 	for i := range apps {
-		result = append(result, appView(&apps[i]))
+		view := appView(&apps[i])
+		if owner, ok := owners[apps[i].OwnerID]; ok {
+			view["owner_name"] = owner["name"]
+		} else {
+			view["owner_name"] = ""
+		}
+		result = append(result, view)
 	}
 	utils.Success(c, gin.H{"list": result})
 }
@@ -262,6 +321,7 @@ func CreateApp(c *gin.Context) {
 	app := models.App{
 		OwnerID:       uid,
 		Name:          strings.TrimSpace(req.Name),
+		Platforms:     services.PlatformsToJSON(req.Platforms),
 		Platform:      req.Platform,
 		AppID:         strings.ToLower(utils.RandomString(16)),
 		AppKey:        utils.RandomString(32),
@@ -325,6 +385,7 @@ func UpdateApp(c *gin.Context) {
 
 	updates := map[string]interface{}{
 		"name":           strings.TrimSpace(req.Name),
+		"platforms":      services.PlatformsToJSON(req.Platforms),
 		"platform":       req.Platform,
 		"mode":           req.Mode,
 		"types":          typesToJSON(req.Types),

@@ -27,11 +27,11 @@ jobs:
           if [ -z "$SRC" ]; then echo "OauthGoCore.xcframework not found"; exit 1; fi
           rm -rf sdk/ios/OauthGoCore.xcframework
           cp -R "$SRC" sdk/ios/OauthGoCore.xcframework
-      # 3) Swift 薄壳编译（iOS Simulator 目标）
+      # 3) Swift 薄壳编译检查（xcodebuild，iOS Simulator 目标）：
+      #    swift build 的 macOS 目标无法解析 iOS-only 的 xcframework（无 macos slice）
       - name: Swift 编译检查
         working-directory: sdk/ios
         run: |
-          swift build
           xcodebuild -scheme OauthGoSDK \
             -destination 'generic/platform=iOS Simulator' \
             -sdk iphonesimulator build | tail -n 30
