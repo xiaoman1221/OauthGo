@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
+import { UserAvatar } from '@/components/user-avatar'
 import {
   Dialog,
   DialogContent,
@@ -15,7 +16,7 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { ThemeToggle } from '@/components/theme-toggle'
-import { authApi, providersApi } from '@/lib/api'
+import { authApi, providersApi, type AccountInfo } from '@/lib/api'
 import { isWebAuthnSupported, passkeyLogin } from '@/lib/passkey'
 import { useUserStore } from '@/store/user'
 
@@ -52,6 +53,8 @@ export default function Login() {
   const errorMessage = searchParams.get('error')
   const token = useUserStore((s) => s.token)
   const login = useUserStore((s) => s.login)
+  const setToken = useUserStore((s) => s.setToken)
+  const setUserInfo = useUserStore((s) => s.setUserInfo)
 
   const [open, setOpen] = useState(false)
   const [username, setUsername] = useState('')
@@ -59,6 +62,9 @@ export default function Login() {
   const [providers, setProviders] = useState<PublicProvider[]>([])
   const [loading, setLoading] = useState(false)
   const [passkeyLoading, setPasskeyLoading] = useState(false)
+  // 多账户切换（issue #1）：登录弹窗展示本浏览器已登录的账户，点击一键继续
+  const [accounts, setAccounts] = useState<AccountInfo[]>([])
+  const [switching, setSwitching] = useState(false)
   const [bg, setBg] = useState<LoginBackground>({ style: {}, onDark: false, scrim: false })
   const hasBackground = bg.style.backgroundImage !== undefined || bg.style.backgroundColor !== undefined
 
@@ -126,6 +132,33 @@ export default function Login() {
     setUsername('')
     setPassword('')
     setOpen(true)
+  }
+
+  // 弹窗打开时拉取本浏览器已登录账户（多账户切换）
+  const loadAccounts = () => {
+    authApi
+      .accounts()
+      .then((d) => setAccounts(d.list || []))
+      .catch(() => setAccounts([]))
+  }
+
+  const onSwitchAccount = async (a: AccountInfo) => {
+    if (switching) return
+    setSwitching(true)
+    try {
+      const d = await authApi.switchAccount(a.session_id)
+      setToken(d.token)
+      setUserInfo(d.user)
+      toast.success('已切换到 ' + (d.user.nickname || d.user.username))
+      setOpen(false)
+      navigate('/dashboard')
+    } catch (err) {
+      toast.error((err as Error).message || '切换失败')
+      // 失效会话已由服务端剔除，刷新列表
+      loadAccounts()
+    } finally {
+      setSwitching(false)
+    }
   }
 
   const onSubmit = async (e: React.FormEvent) => {
@@ -240,12 +273,46 @@ export default function Login() {
       </footer>
 
       {/* 登录弹窗：中心渐变出现 */}
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(o) => {
+          setOpen(o)
+          if (o) loadAccounts()
+        }}
+      >
         <DialogContent className="max-w-sm gap-5">
           <DialogHeader>
             <DialogTitle>登录控制台</DialogTitle>
             <DialogDescription>使用用户名、邮箱或手机号登录</DialogDescription>
           </DialogHeader>
+
+          {accounts.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-4">
+                <Separator className="flex-1" />
+                <span className="text-xs text-muted-foreground">已登录的账户</span>
+                <Separator className="flex-1" />
+              </div>
+              <div className="grid gap-2">
+                {accounts.map((a) => (
+                  <button
+                    key={a.session_id}
+                    type="button"
+                    disabled={switching}
+                    onClick={() => onSwitchAccount(a)}
+                    className="flex w-full items-center gap-3 rounded-lg border border-border px-3 py-2.5 text-left text-sm transition-colors hover:bg-accent disabled:opacity-50"
+                  >
+                    <UserAvatar avatar={a.avatar} email={a.username} username={a.nickname || a.username} size="sm" />
+                    <span className="min-w-0 flex-1 truncate font-medium">{a.nickname || a.username}</span>
+                    {a.current && (
+                      <span className="rounded bg-secondary px-1.5 py-0.5 text-xs text-muted-foreground">当前</span>
+                    )}
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <form onSubmit={onSubmit} className="space-y-4">
             <div className="space-y-1.5">
