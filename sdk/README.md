@@ -13,15 +13,15 @@
 
 ## 一、获取 SDK
 
-共享核心已发布至 Maven 仓库（Reposilite）**https://m2.1v.fit/releases**，版本 **1.8.3**：
+共享核心已发布至 Maven 仓库（Reposilite）**https://m2.1v.fit/releases**，版本 **1.8.4**：
 
 | Artifact | 用途 |
 |---|---|
-| `com.manjiuqi.oauthgo:core:1.8.3` | JVM（桌面 / 服务端 / 测试） |
-| `com.manjiuqi.oauthgo:core-android:1.8.3` | Android AAR |
+| `com.manjiuqi.oauthgo:core:1.8.4` | JVM（桌面 / 服务端 / 测试） |
+| `com.manjiuqi.oauthgo:core-android:1.8.4` | Android AAR |
 | `com.manjiuqi.oauthgo:core-iosarm64:1.8.0` 等 | iOS klib（构建 xcframework 用） |
 
-直链示例（应用管理处「多端接入 SDK」卡片同样提供）：`https://m2.1v.fit/releases/com/manjiuqi/oauthgo/core-android/1.8.3/core-android-1.8.3.aar`
+直链示例（应用管理处「多端接入 SDK」卡片同样提供）：`https://m2.1v.fit/releases/com/manjiuqi/oauthgo/core-android/1.8.4/core-android-1.8.4.aar`
 
 平台壳层（浏览器集成等）源码随仓库分发，直接复制对应目录进工程即可（见各平台「基本用法」）。`GET /api/v1/sdk/info` 返回当前版本与全部下载方式，应用管理页的 SDK 卡片即来自该端点。
 
@@ -143,7 +143,7 @@ POST {HOST}/api/v1/device/poll       { "appid": "...", "appkey": "...", "device_
 ```kotlin
 // 1) 引入依赖（共享核心走 Maven，壳层源码复制 sdk/android/oauthgo 目录）
 dependencies {
-    implementation("com.manjiuqi.oauthgo:core-android:1.8.3")
+    implementation("com.manjiuqi.oauthgo:core-android:1.8.4")
 }
 
 // 2) 构建（sdk/android/oauthgo 源码），Manifest 配置 scheme intent-filter

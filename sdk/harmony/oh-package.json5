@@ -1,6 +1,6 @@
 {
   "name": "@manjiuqi/oauthgo-sdk",
-  "version": "1.8.3",
+  "version": "1.8.4",
   "description": "OauthGo HarmonyOS SDK：OAuth2+PKCE / REST 签名 / 设备码（RFC 8628）。协议编排在共享核心 com.manjiuqi.oauthgo:core（KMP 三端同源），本壳提供鸿蒙平台能力。",
   "main": "Index.ets",
   "author": "OauthGo",
@@ -8,6 +8,6 @@
   "dependencies": {
     // CPF-KMP-CMP 工具链构建 sdk/core 产出的鸿蒙互操作包（含 OauthGoCore .so 与 ArkTS 桥接）。
     // 本地构建：见 sdk/README.md「HarmonyOS 构建说明」，或使用 CI 的 sdk-core-harmony 工作流。
-    "@manjiuqi/oauthgo-core": "1.8.3"
+    "@manjiuqi/oauthgo-core": "1.8.4"
   }
 }
