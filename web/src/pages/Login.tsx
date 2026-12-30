@@ -132,6 +132,8 @@ export default function Login() {
     setUsername('')
     setPassword('')
     setOpen(true)
+    // 受控 Dialog 从外部 setState 打开不会触发 onOpenChange，必须在此显式拉取
+    loadAccounts()
   }
 
   // 弹窗打开时拉取本浏览器已登录账户（多账户切换）
