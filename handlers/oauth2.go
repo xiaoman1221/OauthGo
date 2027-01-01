@@ -1076,8 +1076,13 @@ func OAuth2PlatformLogin(c *gin.Context) {
 		}
 		u, err := findUserByAccount(username)
 		if err != nil || !utils.CheckPassword(u.Password, password) {
-			oauth2ErrorHTML(c, http.StatusBadRequest, "access_denied", "用户名或密码错误")
-			return
+			// LDAP 回退：本地密码验证失败（或用户不存在）时尝试企业目录验证
+			if ldapUser, ldapErr := tryLDAPLogin(c, username, password); ldapErr == nil && ldapUser != nil {
+				u = ldapUser
+			} else {
+				oauth2ErrorHTML(c, http.StatusBadRequest, "access_denied", "用户名或密码错误")
+				return
+			}
 		}
 		services.ResetAttempts(accountKey)
 		user = *u

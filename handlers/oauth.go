@@ -31,6 +31,10 @@ func PublicProviders(c *gin.Context) {
 
 	result := make([]gin.H, 0, len(list))
 	for _, p := range list {
+		// 直连验证 / 接口直登渠道（LDAP 等）无跳转地址，不出现在第三方按钮里
+		if meta, ok := providers.FindMeta(p.Name); ok && meta.NoRedirect {
+			continue
+		}
 		result = append(result, gin.H{
 			"name":         p.Name,
 			"display_name": p.DisplayName,
@@ -209,17 +213,31 @@ func OAuthLogin(c *gin.Context) {
 	c.Redirect(302, authURL)
 }
 
+// fetchUserInfo 统一获取第三方用户信息。
+// CAS 等渠道（ServiceTicketProvider）校验凭据时必须携带与发起时逐字节一致的
+// service URL：用回调请求中的 state 重建发起时的 service（state 已编码在
+// service query 中，CAS 服务器会原样回带），其余渠道直接按凭据换取。
+func fetchUserInfo(c *gin.Context, prov providers.Provider, credential string) (*providers.UserInfo, error) {
+	if sp, ok := prov.(providers.ServiceTicketProvider); ok {
+		return sp.GetUserInfoWithService(credential, sp.ServiceForState(c.Request.FormValue("state")))
+	}
+	return prov.GetUserInfo(credential)
+}
+
 // OAuthCallback 第三方渠道回调
 func OAuthCallback(c *gin.Context) {
 	name := c.Param("provider")
 	// 同时支持 GET query 与表单 POST（如 Apple 的 response_mode=form_post）。
-	// 授权码参数名并不统一：钉钉回传 authCode、支付宝回传 auth_code，其余渠道为标准 code。
+	// 授权码参数名并不统一：钉钉回传 authCode、支付宝回传 auth_code、CAS 回传 ticket，其余渠道为标准 code。
 	code := c.Request.FormValue("code")
 	if code == "" {
 		code = c.Request.FormValue("authCode")
 	}
 	if code == "" {
 		code = c.Request.FormValue("auth_code")
+	}
+	if code == "" {
+		code = c.Request.FormValue("ticket")
 	}
 	state := c.Request.FormValue("state")
 
@@ -282,7 +300,7 @@ func OAuthCallback(c *gin.Context) {
 		return
 	}
 
-	info, err := prov.GetUserInfo(code)
+	info, err := fetchUserInfo(c, prov, code)
 	if err != nil {
 		// 具体错误只写审计日志，页面上给用户可理解的提示
 		loginErrorRedirect(c, name, "获取第三方用户信息失败，请检查渠道配置", err.Error())
@@ -372,7 +390,7 @@ func handleDeviceOAuthCallback(c *gin.Context, providerName string, session serv
 		deviceOAuthErrorRedirect(c, providerName, userCode, "登录渠道不存在或未启用")
 		return
 	}
-	info, err := prov.GetUserInfo(providerCode)
+	info, err := fetchUserInfo(c, prov, providerCode)
 	if err != nil {
 		deviceOAuthErrorRedirect(c, providerName, userCode, "获取第三方用户信息失败，请检查渠道配置", err.Error())
 		return
@@ -454,7 +472,7 @@ func handleAppCallback(c *gin.Context, session services.AppSession, providerCode
 		return
 	}
 
-	info, err := prov.GetUserInfo(providerCode)
+	info, err := fetchUserInfo(c, prov, providerCode)
 	if err != nil {
 		redirectTarget(map[string]string{"type": session.Type, "code": "0", "msg": "获取用户信息失败"})
 		return
@@ -507,7 +525,7 @@ func handleBindCallback(c *gin.Context, providerName string, session services.Bi
 		return
 	}
 
-	info, err := prov.GetUserInfo(providerCode)
+	info, err := fetchUserInfo(c, prov, providerCode)
 	if err != nil {
 		redirect(map[string]string{"bind": "fail", "msg": "获取用户信息失败"})
 		return
@@ -803,6 +821,15 @@ func TestProvider(c *gin.Context) {
 		if v, ok := prov.(interface{ Validate() error }); ok {
 			if err := v.Validate(); err != nil {
 				utils.FailBadRequest(c, "渠道配置错误："+err.Error())
+				return
+			}
+		}
+	}
+	// LDAP 渠道：实际连接目录服务器验证配置（地址可达 / 服务账号可绑定 / Base DN 有效）
+	if name == ldapProviderName {
+		if v, ok := prov.(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				utils.FailBadRequest(c, "LDAP 配置错误："+err.Error())
 				return
 			}
 		}

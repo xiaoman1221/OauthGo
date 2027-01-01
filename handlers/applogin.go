@@ -116,9 +116,14 @@ func AppLoginPassword(c *gin.Context) {
 	}
 	u, err := findUserByAccount(username)
 	if err != nil || !utils.CheckPassword(u.Password, password) {
-		services.RecordSecurityEvent(c, "security.login_failed", services.AuditResultDenied, "目标站点账密登录失败: "+username)
-		backToPage("用户名或密码错误")
-		return
+		// LDAP 回退：本地密码验证失败（或用户不存在）时尝试企业目录验证
+		if ldapUser, ldapErr := tryLDAPLogin(c, username, password); ldapErr == nil && ldapUser != nil {
+			u = ldapUser
+		} else {
+			services.RecordSecurityEvent(c, "security.login_failed", services.AuditResultDenied, "目标站点账密登录失败: "+username)
+			backToPage("用户名或密码错误")
+			return
+		}
 	}
 	services.ResetAttempts(accountKey)
 	if services.IsUserBanned(u.ID) {

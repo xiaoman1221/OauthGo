@@ -2,6 +2,7 @@ package providers
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -24,6 +25,38 @@ func (c Config) ExtraString(key string) string {
 		return v
 	}
 	return ""
+}
+
+// ExtraBoolValue 读取扩展配置中的布尔值（兼容字符串 "true"/"1" 与原生布尔）
+func (c Config) ExtraBoolValue(key string) bool {
+	if c.Extra == nil {
+		return false
+	}
+	switch v := c.Extra[key].(type) {
+	case bool:
+		return v
+	case string:
+		b, err := strconv.ParseBool(strings.TrimSpace(v))
+		return err == nil && b
+	}
+	return false
+}
+
+// PasswordVerifier 直连验证型渠道（LDAP）的扩展接口：
+// 用户在账密表单输入凭据后由服务端直接连接上游验证，无浏览器跳转。
+// 渠道实现方按需断言此接口，登录路径通过类型断言调用，不影响现有渠道。
+type PasswordVerifier interface {
+	// VerifyPassword 验证账号密码；成功返回映射后的用户信息（OpenID 必须为上游唯一标识）
+	VerifyPassword(username, password string) (*UserInfo, error)
+}
+
+// ServiceTicketProvider 需要携带完整 service URL 校验凭据的渠道（CAS）扩展接口：
+// ticket 校验时 service 必须与发起登录时逐字节一致，因此回调端需能重建该 URL。
+type ServiceTicketProvider interface {
+	// ServiceForState 返回发起登录时使用的 service URL（含 state 编码）
+	ServiceForState(state string) string
+	// GetUserInfoWithService 用凭据（ticket）+ 发起时的 service URL 获取用户信息
+	GetUserInfoWithService(credential, service string) (*UserInfo, error)
 }
 
 // UserInfo 第三方渠道返回的用户信息
@@ -53,6 +86,9 @@ type Meta struct {
 	DisplayName string
 	Category    string // social / enterprise
 	IDLabel     string // 界面与错误提示中主凭据的名称（AppID / Client ID / CorpID ...）
+	// NoRedirect 直连验证 / 接口直登渠道（LDAP、微信小程序）：
+	// 无浏览器跳转授权地址，不出现在登录页第三方按钮里
+	NoRedirect bool
 }
 
 // channel 渠道注册项：元数据 + 构造函数。
@@ -126,6 +162,12 @@ var channels = []channel{
 	}},
 	{meta("oauth2", "通用 OAuth2/OIDC", "social", "Client ID"), func(cfg Config) Provider {
 		return &OAuth2Provider{cfg: cfg, client: clientFor(cfg.UseProxy, cfg.Proxy)}
+	}},
+	{meta("cas", "CAS 统一认证", "enterprise", "CAS 服务器地址"), func(cfg Config) Provider {
+		return &CASProvider{cfg: cfg}
+	}},
+	{func(m Meta) Meta { m.NoRedirect = true; return m }(meta("ldap", "LDAP / Active Directory", "enterprise", "LDAP 服务器地址")), func(cfg Config) Provider {
+		return &LDAPProvider{cfg: cfg}
 	}},
 }
 

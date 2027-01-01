@@ -158,6 +158,7 @@
   <button class="tab active" data-tab="rainbow">彩虹聚合登录协议</button>
   <button class="tab" data-tab="rest">REST 风格接口</button>
   <button class="tab" data-tab="oauth2">OAuth2 / OIDC 接入</button>
+  <button class="tab" data-tab="enterprise">企业身份源</button>
   <button class="tab" data-tab="sdk">多端 SDK</button>
 </div>
 
@@ -428,6 +429,43 @@ sign = md5(原串)
     </table>
   </div>
 
+  <!-- ===================== 企业身份源 ===================== -->
+  <div class="panel" id="enterprise">
+    <h2>企业身份源（LDAP / CAS）</h2>
+    <div class="alert">
+      面向已有企业目录服务的站点：在「登录渠道」页配置后即接入。<b>LDAP</b> 采用账密直验回退形态——
+      用户在登录框输入企业账号密码，本地账号不存在或密码不匹配时自动转 LDAP 验证并自动建号，全程无感；
+      <b>CAS</b> 作为标准第三方跳转渠道，出现在登录页第三方按钮中。
+    </div>
+
+    <h2>LDAP 配置</h2>
+    <table>
+      <thead><tr><th>配置项</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>服务器地址</td><td><code>host:port</code>，如 <code>ad.corp.com:389</code>（LDAPS 默认 636）</td></tr>
+        <tr><td>Base DN</td><td>用户搜索起始点，如 <code>dc=corp,dc=com</code>（必填）</td></tr>
+        <tr><td>Bind DN / 密码</td><td>服务账号（建议只读权限），留空则匿名搜索</td></tr>
+        <tr><td>用户过滤器</td><td>默认 <code>(uid=%s)</code>，AD 常用 <code>(sAMAccountName=%s)</code>，<code>%s</code> 自动转义防注入</td></tr>
+        <tr><td>属性映射</td><td>用户标识 <code>uid</code> / 昵称 <code>displayName</code> / 邮箱 <code>mail</code> / 头像，均可自定义</td></tr>
+        <tr><td>连接方式</td><td>明文（默认）/ StartTLS / LDAPS</td></tr>
+      </tbody>
+    </table>
+    <p>已登录用户也可在「账号绑定」中手动绑定 LDAP 身份：<code>POST /api/auth/ldap/bind</code>（JWT，body 为
+      <code>{username, password}</code>）。LDAP 验证与绑定行为均写入操作审计（<code>auth.ldap.*</code>）。</p>
+
+    <h2>CAS 配置</h2>
+    <table>
+      <thead><tr><th>配置项</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>服务器地址</td><td>CAS 基础地址，如 <code>https://cas.example.com/cas</code></td></tr>
+        <tr><td>CAS 版本</td><td>2 / 3（默认 3，用 <code>p3/serviceValidate</code> 获取属性）</td></tr>
+      </tbody>
+    </table>
+    <p>流程与第三方渠道一致：<code>GET /api/oauth/cas/login</code> 发起 → CAS 服务端登录 → 携带
+      <code>ticket</code> 回调 → 平台按发起时的 <code>service</code> URL 逐字节校验 ticket → 自动建号 / 绑定。
+      属性映射：<code>user</code> → 用户名、<code>email</code> / <code>displayName</code> 等属性自动读取。</p>
+  </div>
+
   <!-- ===================== 多端 SDK ===================== -->
   <div class="panel" id="sdk">
     <h2>多端接入 SDK（iOS / Android / HarmonyOS）</h2>
@@ -446,8 +484,8 @@ sign = md5(原串)
       <tbody>
         <tr>
           <td>Android</td>
-          <td>Gradle 依赖（或直接下载 <a href="https://m2.1v.fit/releases/com/manjiuqi/oauthgo/core-android/1.8.4/core-android-1.8.4.aar">core-android-1.8.0.aar</a>）</td>
-          <td><code>com.manjiuqi.oauthgo:core-android:1.8.4</code></td>
+          <td>Gradle 依赖（或直接下载 <a href="https://m2.1v.fit/releases/com/manjiuqi/oauthgo/core-android/1.9.0/core-android-1.9.0.aar">core-android-1.8.0.aar</a>）</td>
+          <td><code>com.manjiuqi.oauthgo:core-android:1.9.0</code></td>
         </tr>
         <tr>
           <td>iOS</td>
@@ -456,7 +494,7 @@ sign = md5(原串)
         </tr>
         <tr>
           <td>HarmonyOS</td>
-          <td>ohpm：<code>ohpm install @manjiuqi/oauthgo-sdk@1.8.4</code>（核心产物由 CPF-KMP-CMP 工具链构建）</td>
+          <td>ohpm：<code>ohpm install @manjiuqi/oauthgo-sdk@1.9.0</code>（核心产物由 CPF-KMP-CMP 工具链构建）</td>
           <td><code>@manjiuqi/oauthgo-sdk</code></td>
         </tr>
       </tbody>
@@ -465,7 +503,7 @@ sign = md5(原串)
     <h2>Android 基本用法</h2>
     <pre><code>// 1) build.gradle.kts
 dependencies {
-    implementation("com.manjiuqi.oauthgo:core-android:1.8.4")  // 共享核心（Maven）
+    implementation("com.manjiuqi.oauthgo:core-android:1.9.0")  // 共享核心（Maven）
     // 复制仓库 sdk/android/oauthgo 目录获得平台便利层（Custom Tabs 集成）
 }
 

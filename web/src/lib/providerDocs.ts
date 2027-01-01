@@ -4,7 +4,7 @@
 export interface ProviderConfigField {
   key: string
   label: string
-  type?: 'input' | 'textarea' | 'select'
+  type?: 'input' | 'textarea' | 'select' | 'password'
   rows?: number
   placeholder?: string
   options?: { label: string; value: string }[]
@@ -72,6 +72,76 @@ export const channelSchemas: Record<string, ProviderSchemaRaw> = {
     ],
     divider: 'OAuth2/OIDC 配置',
     supportProxy: true
+  },
+
+  cas: {
+    name: 'cas',
+    displayName: 'CAS 统一认证',
+    category: 'enterprise',
+    idLabel: 'CAS 服务器地址',
+    secretLabel: '无需 Secret（留空即可）',
+    idPlaceholder: 'https://cas.example.com/cas',
+    secretPlaceholder: '',
+    tips: '接入组织已有的 CAS（Central Authentication Service）单点登录服务器，如 Apereo CAS、Shibboleth CAS 等。在「服务器地址」填 CAS 基础路径，OauthGo 作为 CAS 客户端（SP）完成 ticket 校验。',
+    registerUrl: '',
+    registerLabel: '',
+    fields: ['CAS 服务器地址', '协议版本'],
+    steps: [
+      '在下方填入 CAS 服务器基础地址（含上下文路径，如 https://cas.example.com/cas）。',
+      '把下方回调地址加入 CAS 服务端的 service 白名单（若服务端开启 service 校验）。',
+      '选择 CAS 协议版本：3.x 使用 /p3/serviceValidate 并可获取用户属性；2.x 仅返回用户名。',
+      '保存并点击「测试渠道」验证配置，通过后开启「应用于主站登录」。'
+    ],
+    callbackNote: 'CAS 服务器回跳该地址并携带 ticket，由服务端向 CAS 校验端点完成验证；回调地址会以带 state 的完整形式作为 service 发起。',
+    notes: [
+      'ticket 校验时 service 必须与发起时一致，OauthGo 自动携带 state 重建完整 service URL。',
+      '用户名取 CAS <user>；CAS 3.0 下 email / displayName 等属性自动映射为资料字段。',
+      '第三方渠道（含 CAS）登录的用户首登自动建号，用户名与 CAS 用户名一致。'
+    ],
+    configFields: [
+      { key: 'cas_version', label: 'CAS 协议版本', type: 'select', options: [{ label: '3.x（默认，可获取属性）', value: '3' }, { label: '2.x（仅用户名）', value: '2' }] }
+    ],
+    divider: 'CAS 配置',
+    supportProxy: false
+  },
+
+  ldap: {
+    name: 'ldap',
+    displayName: 'LDAP / Active Directory',
+    category: 'enterprise',
+    idLabel: 'LDAP 服务器地址',
+    secretLabel: '无需 Secret（服务账号密码在扩展配置中）',
+    idPlaceholder: 'ldap.example.com:389 或 ad.corp.example.com:636',
+    secretPlaceholder: '',
+    tips: '接入组织已有的 LDAP 目录或 Active Directory：用户在账密表单输入企业账号密码，OauthGo 服务端直连目录完成验证（本地密码失败后自动回退 LDAP）。不出现第三方跳转按钮。',
+    registerUrl: '',
+    registerLabel: '',
+    fields: ['LDAP 服务器地址', 'Base DN', '用户过滤器', '服务账号（可选）'],
+    steps: [
+      '在下方填入 LDAP 服务器地址（主机:端口），LDAPS 用 636、StartTLS 或明文用 389。',
+      '填写 Base DN（如 DC=corp,DC=example,DC=com）与用户过滤器；AD 常用 (sAMAccountName=%s)，OpenLDAP 常用 (uid=%s)。',
+      '如目录不允许匿名搜索，填入服务账号 DN 与密码（只读账号即可）。',
+      '保存并点击「测试渠道」实际连接目录服务器验证，通过后开启「应用于主站登录」。'
+    ],
+    callbackNote: 'LDAP 为直连验证协议，无回调地址；凭据在账密登录接口（主站 / 目标站点 / 设备码 / 授权页）中直接校验。',
+    notes: [
+      '账号值会经过 LDAP 转义后进入过滤器，无注入风险；过滤器命中多个账号时判定为配置错误。',
+      'LDAP 用户首登自动建号（用户名 = 目录唯一标识）；本地已存在同名账号时不会自动接管，请先登录本地账号再到个人中心绑定。',
+      '个人中心可通过「绑定 LDAP」输入企业账密把 LDAP 身份绑定到已有账号。'
+    ],
+    configFields: [
+      { key: 'base_dn', label: 'Base DN（必填）', type: 'input', placeholder: 'DC=corp,DC=example,DC=com' },
+      { key: 'bind_dn', label: '服务账号 DN（可空=匿名）', type: 'input', placeholder: 'CN=svc-oauthgo,OU=Service,DC=corp,DC=example,DC=com' },
+      { key: 'bind_password', label: '服务账号密码', type: 'password', placeholder: '只读账号密码' },
+      { key: 'user_filter', label: '用户过滤器（%s 为账号）', type: 'input', placeholder: '(sAMAccountName=%s) 或 (uid=%s)' },
+      { key: 'attr_id', label: '唯一标识属性', type: 'input', placeholder: 'uid 或 sAMAccountName（默认 uid）' },
+      { key: 'attr_nickname', label: '昵称属性（默认 displayName）', type: 'input', placeholder: 'displayName' },
+      { key: 'attr_email', label: '邮箱属性（默认 mail）', type: 'input', placeholder: 'mail' },
+      { key: 'attr_avatar', label: '头像属性（可选）', type: 'input', placeholder: 'jpegPhoto / photoURL' },
+      { key: 'conn_mode', label: '连接方式', type: 'select', options: [{ label: '明文 389', value: '' }, { label: 'StartTLS（389 升级加密）', value: 'starttls' }, { label: 'LDAPS（636）', value: 'ldaps' }] }
+    ],
+    divider: 'LDAP 配置',
+    supportProxy: false
   },
 
   wechat: {

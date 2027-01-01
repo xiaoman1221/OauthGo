@@ -164,6 +164,8 @@ func Setup() *gin.Engine {
 			auth.GET("/bind/:provider", middleware.JWT(), handlers.BindLogin)
 			auth.POST("/bind/:provider", middleware.JWT(), handlers.BindLogin)
 			auth.DELETE("/bind/:provider", middleware.JWT(), handlers.UnbindLogin)
+			// LDAP 直连验证型绑定（无浏览器跳转，凭账密验证后绑定当前用户）
+			auth.POST("/ldap/bind", middleware.JWT(), handlers.BindLDAP)
 		}
 
 		// 需要登录的接口

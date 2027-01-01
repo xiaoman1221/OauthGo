@@ -268,6 +268,7 @@ export default function Providers() {
                         />
                       ) : (
                         <Input
+                          type={f.type === 'password' ? 'password' : undefined}
                           value={String(config[f.key] || '')}
                           onChange={(e) => setConfig({ ...config, [f.key]: e.target.value })}
                           placeholder={f.placeholder}

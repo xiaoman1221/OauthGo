@@ -24,7 +24,7 @@ kotlin {
 }
 
 dependencies {
-    api("com.manjiuqi.oauthgo:core:1.8.4")
+    api("com.manjiuqi.oauthgo:core:1.9.0")
     implementation("androidx.browser:browser:1.8.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 }

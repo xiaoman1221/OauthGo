@@ -207,8 +207,13 @@ func Login(c *gin.Context) {
 		err = database.DB.Where("phone = ?", account).First(&user).Error
 	}
 	if err != nil || !utils.CheckPassword(user.Password, req.Password) {
-		utils.FailBadRequest(c, "用户名或密码错误")
-		return
+		// LDAP 回退：本地密码验证失败（或用户不存在）时尝试企业目录验证
+		if ldapUser, ldapErr := tryLDAPLogin(c, account, req.Password); ldapErr == nil && ldapUser != nil {
+			user = *ldapUser
+		} else {
+			utils.FailBadRequest(c, "用户名或密码错误")
+			return
+		}
 	}
 	services.ResetAttempts(accountKey)
 	// 封禁账号即使密码正确也不签发令牌
