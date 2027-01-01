@@ -218,6 +218,10 @@ func OAuthLogin(c *gin.Context) {
 // service URL：用回调请求中的 state 重建发起时的 service（state 已编码在
 // service query 中，CAS 服务器会原样回带），其余渠道直接按凭据换取。
 func fetchUserInfo(c *gin.Context, prov providers.Provider, credential string) (*providers.UserInfo, error) {
+	// SAML：IdP 以 HTTP-POST 回传签名响应（SAMLResponse + RelayState），验证与解析都在渠道内完成
+	if sm, ok := prov.(providers.SamlResponseProvider); ok {
+		return sm.ConsumeSAMLResponse(c.Request)
+	}
 	if sp, ok := prov.(providers.ServiceTicketProvider); ok {
 		return sp.GetUserInfoWithService(credential, sp.ServiceForState(c.Request.FormValue("state")))
 	}
@@ -228,7 +232,8 @@ func fetchUserInfo(c *gin.Context, prov providers.Provider, credential string) (
 func OAuthCallback(c *gin.Context) {
 	name := c.Param("provider")
 	// 同时支持 GET query 与表单 POST（如 Apple 的 response_mode=form_post）。
-	// 授权码参数名并不统一：钉钉回传 authCode、支付宝回传 auth_code、CAS 回传 ticket，其余渠道为标准 code。
+	// 授权码参数名并不统一：钉钉回传 authCode、支付宝回传 auth_code、CAS 回传 ticket、
+	// SAML 回传 base64 编码的 SAMLResponse，其余渠道为标准 code。
 	code := c.Request.FormValue("code")
 	if code == "" {
 		code = c.Request.FormValue("authCode")
@@ -239,7 +244,14 @@ func OAuthCallback(c *gin.Context) {
 	if code == "" {
 		code = c.Request.FormValue("ticket")
 	}
+	if code == "" {
+		code = c.Request.FormValue("SAMLResponse")
+	}
 	state := c.Request.FormValue("state")
+	// SAML 绑定规范：发起时的 state 由 RelayState 原样带回
+	if state == "" {
+		state = c.Request.FormValue("RelayState")
+	}
 
 	// state 一次性消费后按 Kind 分派（目标站点登录 / 账号绑定 / OAuth2 授权 / 主站登录）
 	data, ok := services.TakeState(state)
@@ -702,6 +714,11 @@ func loadProvider(name string) (providers.Provider, bool) {
 			Password: services.GetSetting("proxy_password", ""),
 		},
 	}
+	// SAML 渠道注入全局证书（私钥签发 AuthnRequest、证书随 SP metadata 发布）
+	if name == samlChannelName {
+		cfg.SAMLKeyPEM = services.SAMLKeyPEM()
+		cfg.SAMLCertPEM = services.SAMLCertPEM()
+	}
 	prov, err := providers.New(name, cfg)
 	if err != nil {
 		return nil, false
@@ -834,6 +851,17 @@ func TestProvider(c *gin.Context) {
 			}
 		}
 	}
+	// SAML 渠道：实际拉取/解析 IdP Metadata 并生成 SP metadata（证书与端点有效性）
+	if name == samlChannelName {
+		if v, ok := prov.(providers.SamlMetadataProvider); ok {
+			if _, err := v.SamlMetadata(); err != nil {
+				utils.FailBadRequest(c, "SAML 配置错误："+err.Error())
+				return
+			}
+		}
+	}
+	// 测试用的 state 不落内存污染正式流程？——GetAuthURL 会往 samlRequestStore 写一项，
+	// 有 10 分钟 TTL 且 key 为一次性随机 state，可安全忽略
 	authURL := prov.GetAuthURL(services.NewLoginState())
 	if authURL == "" {
 		utils.Success(c, gin.H{"message": "配置有效（该渠道无需网页跳转，前端直接传 code 登录）"})

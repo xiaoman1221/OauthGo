@@ -567,7 +567,7 @@ paths:
                       data:
                         type: object
                         properties:
-                          version: { type: string, example: "1.9.0" }
+                          version: { type: string, example: "1.10.0" }
                           group: { type: string, example: com.manjiuqi.oauthgo }
                           repo: { type: string, example: https://m2.1v.fit/releases }
                           platforms:
@@ -578,7 +578,7 @@ paths:
                                 properties:
                                   label: { type: string }
                                   package_name: { type: string, example: com.manjiuqi.oauthgo.sdk }
-                                  maven: { type: string, example: com.manjiuqi.oauthgo:core-android:1.9.0 }
+                                  maven: { type: string, example: com.manjiuqi.oauthgo:core-android:1.10.0 }
                                   gradle_line: { type: string }
                                   download_url: { type: string, format: uri }
                               ios:
@@ -599,16 +599,16 @@ paths:
                     code: 0
                     message: success
                     data:
-                      version: "1.9.0"
+                      version: "1.10.0"
                       group: com.manjiuqi.oauthgo
                       repo: https://m2.1v.fit/releases
                       platforms:
                         android:
                           label: Android（AAR，Kotlin Multiplatform 共享核心 + 平台壳层）
                           package_name: com.manjiuqi.oauthgo.sdk
-                          maven: com.manjiuqi.oauthgo:core-android:1.9.0
-                          gradle_line: implementation("com.manjiuqi.oauthgo:core-android:1.9.0")
-                          download_url: https://m2.1v.fit/releases/com/manjiuqi/oauthgo/core-android/1.9.0/core-android-1.9.0.aar
+                          maven: com.manjiuqi.oauthgo:core-android:1.10.0
+                          gradle_line: implementation("com.manjiuqi.oauthgo:core-android:1.10.0")
+                          download_url: https://m2.1v.fit/releases/com/manjiuqi/oauthgo/core-android/1.10.0/core-android-1.10.0.aar
                         ios:
                           label: iOS（Swift Package，KMP 共享核心 xcframework + 平台壳层）
                           package_name: OauthGoSDK
@@ -617,7 +617,7 @@ paths:
                         harmonyos:
                           label: HarmonyOS（HAR，KMP 共享核心互操作包 + ArkTS 壳层）
                           package_name: "@manjiuqi/oauthgo-sdk"
-                          ohpm_line: ohpm install @manjiuqi/oauthgo-sdk@1.9.0
+                          ohpm_line: ohpm install @manjiuqi/oauthgo-sdk@1.10.0
   /authorize:
     get:
       tags:
@@ -867,6 +867,189 @@ paths:
       responses:
         '200':
           description: data.status = pending / slow_down / ok / denied / expired；ok 附带一次性 code
+  /saml/metadata:
+    get:
+      tags:
+        - SAML 2.0（IdP / SP 双端）
+      operationId: samlIdpMetadata
+      summary: IdP metadata XML（SP 侧导入，即 IdP EntityID）
+      responses:
+        '200':
+          description: application/xml
+  /saml/sso:
+    get:
+      tags:
+        - SAML 2.0（IdP / SP 双端）
+      operationId: samlIdpSSO
+      summary: IdP SSO 端点（接收 Redirect/POST binding AuthnRequest；已登录签发断言，未登录渲染登录页）
+      parameters:
+        - { name: SAMLRequest, in: query, schema: { type: string }, description: "deflate+base64 的 AuthnRequest" }
+        - { name: RelayState, in: query, schema: { type: string } }
+        - { name: SigAlg, in: query, schema: { type: string }, description: "签名过的请求必带，全程透传验签" }
+        - { name: Signature, in: query, schema: { type: string } }
+      responses:
+        '200': { description: 已登录 → 断言 auto-submit 表单；未登录 → 登录页 HTML }
+        '302': { description: 登录成功回 SSO }
+        '400': { description: AuthnRequest 无效 / SP 未注册或停用 }
+    post:
+      tags:
+        - SAML 2.0（IdP / SP 双端）
+      operationId: samlIdpSSOPost
+      summary: IdP SSO 端点（POST binding，参数同上，置于表单体）
+      responses:
+        '200': { description: 断言 auto-submit 表单 / 登录页 }
+        '400': { description: AuthnRequest 无效 }
+  /saml/login:
+    post:
+      tags:
+        - SAML 2.0（IdP / SP 双端）
+      operationId: samlIdpLogin
+      summary: IdP 登录页账密提交（本地账密 + LDAP 回退；成功 302 回 /saml/sso）
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [username, password, SAMLRequest]
+              properties:
+                username: { type: string }
+                password: { type: string, format: password }
+                SAMLRequest: { type: string }
+                RelayState: { type: string }
+                SigAlg: { type: string }
+                Signature: { type: string }
+      responses:
+        '302': { description: 登录成功，回 /saml/sso?SAMLRequest&RelayState&SigAlg&Signature }
+        '200': { description: 登录页（携带 error 参数重渲染） }
+  /api/oauth/saml/metadata:
+    get:
+      tags:
+        - SAML 2.0（IdP / SP 双端）
+      operationId: samlSpMetadata
+      summary: SAML 渠道（SP 角色）metadata 导出，供外部 IdP 登记
+      responses:
+        '200': { description: application/xml }
+        '400': { description: SAML 渠道未配置 }
+  /api/saml/sps:
+    get:
+      tags:
+        - SAML 2.0（IdP / SP 双端）
+      operationId: listSamlSps
+      summary: SP 注册列表（附创建人与端点信息；JWT + 管理员）
+      responses:
+        '200':
+          description: data = { list, owners, endpoints }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  list:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        owner_id: { type: integer }
+                        name: { type: string }
+                        entity_id: { type: string }
+                        acs_url: { type: string }
+                        name_id_format: { type: string }
+                        enabled: { type: boolean }
+                  owners:
+                    type: object
+                    description: owner_id → {id, name, username}
+                  endpoints:
+                    type: object
+                    properties:
+                      metadata_url: { type: string }
+                      sso_url: { type: string }
+                      entity_id: { type: string }
+    post:
+      tags:
+        - SAML 2.0（IdP / SP 双端）
+      operationId: createSamlSp
+      summary: 注册 SP（EntityID 唯一；owner 记为当前管理员）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, entity_id, acs_url]
+              properties:
+                name: { type: string }
+                entity_id: { type: string }
+                acs_url: { type: string, description: "必须 http(s):// 开头" }
+                name_id_format: { type: string, default: "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified" }
+                sp_cert: { type: string, description: "SP 签名证书 PEM（可选，配置后 IdP 强制验签其 AuthnRequest）" }
+                enabled: { type: boolean, default: true }
+      responses:
+        '200': { description: data = SP 对象 }
+        '400': { description: 参数错误 / EntityID 已被注册 }
+  /api/saml/sps/{id}:
+    put:
+      tags:
+        - SAML 2.0（IdP / SP 双端）
+      operationId: updateSamlSp
+      summary: 更新 SP（body 需带 id；PUT / POST 均可）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id: { type: integer }
+                name: { type: string }
+                entity_id: { type: string }
+                acs_url: { type: string }
+                name_id_format: { type: string }
+                sp_cert: { type: string }
+                enabled: { type: boolean }
+      responses:
+        '200': { description: data = SP 对象 }
+        '404': { description: SP 不存在 }
+    delete:
+      tags:
+        - SAML 2.0（IdP / SP 双端）
+      operationId: deleteSamlSp
+      summary: 删除 SP 注册
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: data = {deleted: true} }
+  /api/saml/sps/{id}/test:
+    post:
+      tags:
+        - SAML 2.0（IdP / SP 双端）
+      operationId: testSamlSp
+      summary: IdP-initiated 测试登录（以当前管理员会话向该 SP 签发未请求断言）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: 断言 auto-submit 表单（SP 支持 unsolicited response 即完成真实登录） }
+        '400': { description: SP 已禁用 }
+  /api/saml/cert:
+    get:
+      tags:
+        - SAML 2.0（IdP / SP 双端）
+      operationId: samlCertInfo
+      summary: SAML 全局证书信息（含 PEM，供外部 SP 配置信任）
+      responses:
+        '200':
+          description: data = {subject, serial_number, not_before, not_after, issuer, certificate}
+  /api/saml/cert/regenerate:
+    post:
+      tags:
+        - SAML 2.0（IdP / SP 双端）
+      operationId: regenerateSamlCert
+      summary: 轮换 SAML 证书（断言即签即验，无长期令牌，轮换安全）
+      responses:
+        '200': { description: data = 新证书信息 }
 
 components:
   securitySchemes:

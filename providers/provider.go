@@ -2,6 +2,7 @@ package providers
 
 import (
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 )
@@ -14,6 +15,10 @@ type Config struct {
 	Extra        map[string]interface{}
 	UseProxy     bool
 	Proxy        ProxyConfig
+	// SAML 渠道专用：全局 SAML 证书（PEM），由 handlers 在构造时注入
+	// （私钥用于 AuthnRequest 签名与 IdP 建号识别，证书随 SP metadata 发布）
+	SAMLKeyPEM  string
+	SAMLCertPEM string
 }
 
 // ExtraString 读取扩展配置中的字符串值
@@ -57,6 +62,19 @@ type ServiceTicketProvider interface {
 	ServiceForState(state string) string
 	// GetUserInfoWithService 用凭据（ticket）+ 发起时的 service URL 获取用户信息
 	GetUserInfoWithService(credential, service string) (*UserInfo, error)
+}
+
+// SamlResponseProvider SAML 渠道（SP 角色）扩展接口：
+// IdP 以 HTTP-POST 表单回传签名的 SAMLResponse，无法用标准 code 换取用户信息。
+// 回调端从请求中取 SAMLResponse 与 RelayState（发起时 state）完成验证与解析。
+type SamlResponseProvider interface {
+	// ConsumeSAMLResponse 验证并解析 SAML 响应（签名 / audience / 时间窗 / InResponseTo）
+	ConsumeSAMLResponse(r *http.Request) (*UserInfo, error)
+}
+
+// SamlMetadataProvider SAML 渠道扩展接口：导出本 SP 的 metadata XML（登记到外部 IdP 用）
+type SamlMetadataProvider interface {
+	SamlMetadata() ([]byte, error)
 }
 
 // UserInfo 第三方渠道返回的用户信息
@@ -165,6 +183,9 @@ var channels = []channel{
 	}},
 	{meta("cas", "CAS 统一认证", "enterprise", "CAS 服务器地址"), func(cfg Config) Provider {
 		return &CASProvider{cfg: cfg}
+	}},
+	{meta("saml", "SAML 统一认证", "enterprise", "IdP Metadata"), func(cfg Config) Provider {
+		return &SAMLProvider{cfg: cfg, client: clientFor(cfg.UseProxy, cfg.Proxy)}
 	}},
 	{func(m Meta) Meta { m.NoRedirect = true; return m }(meta("ldap", "LDAP / Active Directory", "enterprise", "LDAP 服务器地址")), func(cfg Config) Provider {
 		return &LDAPProvider{cfg: cfg}

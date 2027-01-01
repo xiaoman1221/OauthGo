@@ -105,6 +105,41 @@ export const channelSchemas: Record<string, ProviderSchemaRaw> = {
     supportProxy: false
   },
 
+  saml: {
+    name: 'saml',
+    displayName: 'SAML 2.0 统一认证',
+    category: 'enterprise',
+    idLabel: 'IdP Metadata 地址或 XML',
+    secretLabel: '无需 Secret（使用全局 SAML 证书）',
+    idPlaceholder: 'https://idp.example.com/saml/metadata 或直接粘贴 metadata XML',
+    secretPlaceholder: '',
+    tips: '接入组织已有的 SAML 2.0 身份源（Okta、Azure AD、Keycloak、Shibboleth 等）：填 IdP 的 metadata 地址或 XML，OauthGo 作为 SP 完成 Web Browser SSO。同时本系统也是 SAML IdP（「SAML 服务提供方」页），两端共用全局证书。',
+    registerUrl: '',
+    registerLabel: '',
+    fields: ['IdP Metadata', 'NameID 格式', '属性映射'],
+    steps: [
+      '从外部 IdP 管理后台导出 metadata（URL 或 XML 原文均可），填入「应用标识」栏。',
+      '把下方回调地址登记为外部 IdP 的 ACS（Assertion Consumer Service）。',
+      '如需把外部 SP 接到本平台，前往「SAML 服务提供方」页注册该 SP 并导出本平台 IdP metadata。',
+      '保存并点击「测试渠道」验证 metadata 可解析，通过后开启「应用于主站登录」。'
+    ],
+    callbackNote: '外部 IdP 以 HTTP-POST 方式回传 SAMLResponse，由服务端验签解析；无需手动登记完整回调地址（IdP 端 ACS 填下方地址）。',
+    notes: [
+      'NameID 为 transient 时必须配置「唯一标识属性」（如 uid / sAMAccountName / eduPersonPrincipalName）。',
+      'IdP metadata 会缓存 30 分钟；外部 IdP 侧改动证书后可在配置保存时自动刷新。',
+      '发起方式为 HTTP-Redirect binding（AuthnRequest 自动签名），响应支持 POST 与 SimpleSign。'
+    ],
+    configFields: [
+      { key: 'name_id_format', label: 'NameID 格式', type: 'select', options: [{ label: 'unspecified（默认，推荐）', value: '' }, { label: 'persistent', value: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent' }, { label: 'emailAddress', value: 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress' }] },
+      { key: 'attr_id', label: '唯一标识属性（transient 时必填）', type: 'input', placeholder: 'uid / sAMAccountName / eduPersonPrincipalName' },
+      { key: 'attr_nickname', label: '昵称属性（默认 displayName）', type: 'input', placeholder: 'displayName / cn' },
+      { key: 'attr_email', label: '邮箱属性（默认 mail）', type: 'input', placeholder: 'mail / email' },
+      { key: 'attr_avatar', label: '头像属性（可选）', type: 'input', placeholder: 'jpegPhoto / photo' }
+    ],
+    divider: 'SAML 配置',
+    supportProxy: false
+  },
+
   ldap: {
     name: 'ldap',
     displayName: 'LDAP / Active Directory',

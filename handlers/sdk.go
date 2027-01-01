@@ -12,11 +12,11 @@ import (
 // SDK 发行信息（应用管理处「SDK 下载」卡片的数据源）。
 // 可用环境变量覆盖默认值：
 //
-//	OAUTHGO_SDK_VERSION —— 默认 1.9.0
+//	OAUTHGO_SDK_VERSION —— 默认 1.10.0
 //	OAUTHGO_SDK_BASE_URL —— Maven 仓库基础地址，默认 https://m2.1v.fit/releases
 const (
 	sdkGroup   = "com.manjiuqi.oauthgo"
-	sdkVersion = "1.9.0"
+	sdkVersion = "1.10.0"
 	sdkBaseURL = "https://m2.1v.fit/releases"
 )
 

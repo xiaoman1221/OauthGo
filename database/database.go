@@ -57,6 +57,7 @@ func migrate() {
 		&models.UserSession{},
 		&models.AuditLog{},
 		&models.Ban{},
+		&models.SAMLSP{},
 	); err != nil {
 		log.Fatalf("数据库迁移失败: %v", err)
 	}

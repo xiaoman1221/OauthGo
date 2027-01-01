@@ -335,4 +335,41 @@ export const providersApi = {
     post<{ message: string; auth_url?: string }>(`/providers/${name}/test`, data)
 }
 
+// ---------- SAML 服务提供方（IdP） ----------
+export interface SamlSP {
+  id: number
+  owner_id: number
+  name: string
+  entity_id: string
+  acs_url: string
+  name_id_format: string
+  enabled: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface SamlCertInfo {
+  subject: string
+  serial_number: string
+  not_before: string
+  not_after: string
+  issuer: string
+  certificate?: string
+}
+
+export const samlApi = {
+  list: () =>
+    get<{
+      list: SamlSP[]
+      owners: Record<string, { id: number; name: string; username: string }>
+      endpoints: { metadata_url: string; sso_url: string; entity_id: string }
+    }>('/saml/sps'),
+  create: (data: Record<string, unknown>) => post<SamlSP>('/saml/sps', data),
+  update: (id: number, data: Record<string, unknown>) => put<SamlSP>(`/saml/sps/${id}`, data),
+  remove: (id: number) => del<unknown>(`/saml/sps/${id}`),
+  testLogin: (id: number) => post<unknown>(`/saml/sps/${id}/test`, {}),
+  cert: () => get<SamlCertInfo>('/saml/cert'),
+  regenerateCert: () => post<SamlCertInfo>('/saml/cert/regenerate', {})
+}
+
 export { http }

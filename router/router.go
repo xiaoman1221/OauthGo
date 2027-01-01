@@ -63,6 +63,19 @@ func Setup() *gin.Engine {
 		r.GET("/app-login/go", handlers.AppLoginRedirect)
 		r.POST("/app-login/password", handlers.AppLoginPassword)
 
+		// SAML 2.0 IdP（对外提供 Web Browser SSO）：metadata / SSO 端点公开（SAML 协议语义），
+		// 未登录时 SSO 渲染登录页；/saml/login 为该页的账密提交（本地账密 + LDAP 回退）
+		samlPub := r.Group("/saml")
+		{
+			samlPub.GET("/metadata", handlers.SAMLIdPMetadata)
+			samlPub.GET("/sso", handlers.SAMLSSO)
+			samlPub.POST("/sso", handlers.SAMLSSO)
+			samlPub.POST("/login", handlers.SAMLLogin)
+		}
+
+		// SAML 渠道（SP 角色）的 SP metadata：外部 IdP 登记本平台时可直接填该地址
+		api.GET("/oauth/saml/metadata", handlers.SAMLSPMetadata)
+
 		// 标准 OAuth2 / OIDC 授权服务器接口（authorization code flow）
 		oauth2 := api.Group("/oauth2")
 		{
@@ -236,6 +249,19 @@ func Setup() *gin.Engine {
 				providersGroup.GET("", handlers.ListProviders)
 				providersGroup.PUT("/:name", handlers.UpdateProvider)
 				providersGroup.POST("/:name/test", handlers.TestProvider)
+			}
+
+			// SAML IdP 管理模块（管理员）：SP 注册 / 证书 / IdP-initiated 测试
+			samlAdmin := authed.Group("/saml")
+			samlAdmin.Use(middleware.AdminOnly())
+			{
+				samlAdmin.GET("/sps", handlers.ListSAMLSPs)
+				samlAdmin.POST("/sps", handlers.SaveSAMLSP)
+				samlAdmin.PUT("/sps/:id", handlers.SaveSAMLSP)
+				samlAdmin.DELETE("/sps/:id", handlers.DeleteSAMLSP)
+				samlAdmin.POST("/sps/:id/test", handlers.SAMLSPTestLogin)
+				samlAdmin.GET("/cert", handlers.SAMLSPCertInfo)
+				samlAdmin.POST("/cert/regenerate", handlers.SAMLSPCertRegenerate)
 			}
 		}
 	}

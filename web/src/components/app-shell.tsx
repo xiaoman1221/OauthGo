@@ -9,6 +9,7 @@ import {
   Menu,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   User as UserIcon,
   UserPlus,
   Users
@@ -41,6 +42,7 @@ const TITLES: Record<string, string> = {
   '/apps': '应用管理',
   '/logins': '登录记录',
   '/providers': '登录渠道',
+  '/saml': 'SAML 服务提供方',
   '/settings': '系统设置',
   '/security': '安全中心',
   '/users': '用户管理',
@@ -143,6 +145,7 @@ export function AppShell() {
         { to: '/apps', label: '应用管理', icon: Link2 },
         { to: '/logins', label: '登录记录', icon: ListOrdered },
         ...(isAdmin ? [{ to: '/providers', label: '登录渠道', icon: Link2 }] : []),
+        ...(isAdmin ? [{ to: '/saml', label: 'SAML 服务提供方', icon: ShieldCheck }] : []),
         ...(isAdmin ? [{ to: '/security', label: '安全中心', icon: ShieldAlert }] : []),
         ...(isAdmin ? [{ to: '/settings', label: '系统设置', icon: Settings }] : []),
         ...(isAdmin ? [{ to: '/users', label: '用户管理', icon: Users }] : []),
@@ -210,6 +213,7 @@ export function AppShell() {
           <NavItem to="/apps" icon={Link2} label="应用管理" />
           <NavItem to="/logins" icon={ListOrdered} label="登录记录" />
           {isAdmin && <NavItem to="/providers" icon={Link2} label="登录渠道" />}
+          {isAdmin && <NavItem to="/saml" icon={ShieldCheck} label="SAML 服务提供方" />}
           {isAdmin && <NavItem to="/security" icon={ShieldAlert} label="安全中心" />}
           {isAdmin && <NavItem to="/settings" icon={Settings} label="系统设置" />}
           {isAdmin && <NavItem to="/users" icon={Users} label="用户管理" />}

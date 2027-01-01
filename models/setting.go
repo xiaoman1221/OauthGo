@@ -43,6 +43,8 @@ func DefaultSettingDefs() []SettingDef {
 		{Key: "password_min_length", Value: "6", Description: "密码最小长度", Group: "security"},
 		{Key: "jwt_secret_key", Value: "", Description: "控制台 JWT 签名密钥（未配置 JWT_KEY 环境变量时自动生成）", Group: "security", Sensitive: true},
 		{Key: "oauth_jwt_private_key", Value: "", Description: "OAuth2/OIDC id_token 签名私钥（RS256，首次签发自动生成）", Group: "security", Sensitive: true},
+		{Key: "saml_cert", Value: "", Description: "SAML 签名证书（PEM，IdP 对外签发断言与 SP 渠道共用，首次使用自动生成）", Group: "security"},
+		{Key: "saml_key", Value: "", Description: "SAML 签名私钥（PEM，与 saml_cert 配对）", Group: "security", Sensitive: true},
 		{Key: "code_length", Value: "6", Description: "验证码长度", Group: "security"},
 		{Key: "code_expire_minutes", Value: "10", Description: "验证码有效期（分钟）", Group: "security"},
 		{Key: "audit_log_retention_days", Value: "90", Description: "操作/审计日志保留天数（1-3650）", Group: "security"},

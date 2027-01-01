@@ -466,6 +466,55 @@ sign = md5(原串)
       属性映射：<code>user</code> → 用户名、<code>email</code> / <code>displayName</code> 等属性自动读取。</p>
   </div>
 
+  <!-- ===================== SAML 2.0 ===================== -->
+  <div class="panel" id="saml">
+    <h2>SAML 2.0 统一认证（双端）</h2>
+    <div class="alert">
+      基于 <b>SAML 2.0 Web Browser SSO</b>（crewjam/saml）：本平台既可作为 <b>IdP</b> 对下游应用提供统一登录，
+      也可作为 <b>SP</b> 接入 Okta / Azure AD / Keycloak 等外部 IdP。两端共用一对 RSA 2048 全局证书
+      （首次使用自动生成，管理端可一键轮换；断言即签即验、无长期令牌，轮换不影响已登录会话）。
+    </div>
+
+    <h2>一、作为 IdP：把本平台接入下游应用</h2>
+    <p>管理员在 <b>「SAML 服务提供方」</b>页注册下游 SP（名称、EntityID、ACS 地址），并把以下信息提供给 SP 侧：</p>
+    <table>
+      <thead><tr><th>端点</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>GET /saml/metadata</code></td><td>IdP metadata XML，SP 侧直接导入（即 IdP EntityID）</td></tr>
+        <tr><td><code>GET/POST /saml/sso</code></td><td>SSO 端点，接收 Redirect / POST binding 的 AuthnRequest</td></tr>
+      </tbody>
+    </table>
+    <p>
+      登录流程：SP 发起 <code>AuthnRequest</code> → 已登录用户直接签发断言（HTTP-POST auto-submit 回 ACS），
+      未登录渲染本平台登录页（账密 + LDAP 回退）→ 登录后回 SSO 完成签发。签名过的
+      <code>AuthnRequest</code>（<code>SigAlg</code> / <code>Signature</code>）全程透传验签；
+      SP 配置签名证书后 IdP 强制校验其签名。NameID 按各 SP 的注册配置签发（默认
+      <code>unspecified</code>，即稳定用户名）。断言签发写入审计（<code>auth.saml.sso</code>）。
+      支持 IdP-initiated 测试登录（管理端「测试」按钮）。
+    </p>
+    <p>管理端 API（JWT + 管理员）：<code>GET/POST/PUT/DELETE /api/saml/sps</code>、
+      <code>POST /api/saml/sps/:id/test</code>、<code>GET /api/saml/cert</code>、
+      <code>POST /api/saml/cert/regenerate</code>。SP 列表附创建人（owner_id → #ID / 昵称）。</p>
+
+    <h2>二、作为 SP：接入外部 IdP</h2>
+    <p>在 <b>「登录渠道」</b>页配置 <b>「SAML 2.0 统一认证」</b>渠道：</p>
+    <table>
+      <thead><tr><th>配置项</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>IdP Metadata</td><td>外部 IdP 的 metadata URL 或 XML 原文（缓存 30 分钟）</td></tr>
+        <tr><td>NameID 格式</td><td>发起 AuthnRequest 时声明，默认 unspecified</td></tr>
+        <tr><td>唯一标识属性</td><td>NameID 为 transient 时必填（如 uid / sAMAccountName）</td></tr>
+        <tr><td>属性映射</td><td>昵称（默认 displayName / cn）、邮箱（默认 mail）、头像（可选）</td></tr>
+      </tbody>
+    </table>
+    <p>
+      流程：<code>GET /api/oauth/saml/login</code> 发起（Redirect binding，AuthnRequest 自动签名）→
+      外部 IdP 登录 → POST <code>SAMLResponse</code> 回平台回调 → 验签解析（InResponseTo 防重放、
+      transient NameID 拒绝）→ 自动建号 / 绑定。本平台 SP metadata 可通过
+      <code>GET /api/oauth/saml/metadata</code> 导出，供外部 IdP 登记时使用。
+    </p>
+  </div>
+
   <!-- ===================== 多端 SDK ===================== -->
   <div class="panel" id="sdk">
     <h2>多端接入 SDK（iOS / Android / HarmonyOS）</h2>
@@ -484,8 +533,8 @@ sign = md5(原串)
       <tbody>
         <tr>
           <td>Android</td>
-          <td>Gradle 依赖（或直接下载 <a href="https://m2.1v.fit/releases/com/manjiuqi/oauthgo/core-android/1.9.0/core-android-1.9.0.aar">core-android-1.8.0.aar</a>）</td>
-          <td><code>com.manjiuqi.oauthgo:core-android:1.9.0</code></td>
+          <td>Gradle 依赖（或直接下载 <a href="https://m2.1v.fit/releases/com/manjiuqi/oauthgo/core-android/1.10.0/core-android-1.10.0.aar">core-android-1.8.0.aar</a>）</td>
+          <td><code>com.manjiuqi.oauthgo:core-android:1.10.0</code></td>
         </tr>
         <tr>
           <td>iOS</td>
@@ -494,7 +543,7 @@ sign = md5(原串)
         </tr>
         <tr>
           <td>HarmonyOS</td>
-          <td>ohpm：<code>ohpm install @manjiuqi/oauthgo-sdk@1.9.0</code>（核心产物由 CPF-KMP-CMP 工具链构建）</td>
+          <td>ohpm：<code>ohpm install @manjiuqi/oauthgo-sdk@1.10.0</code>（核心产物由 CPF-KMP-CMP 工具链构建）</td>
           <td><code>@manjiuqi/oauthgo-sdk</code></td>
         </tr>
       </tbody>
@@ -503,7 +552,7 @@ sign = md5(原串)
     <h2>Android 基本用法</h2>
     <pre><code>// 1) build.gradle.kts
 dependencies {
-    implementation("com.manjiuqi.oauthgo:core-android:1.9.0")  // 共享核心（Maven）
+    implementation("com.manjiuqi.oauthgo:core-android:1.10.0")  // 共享核心（Maven）
     // 复制仓库 sdk/android/oauthgo 目录获得平台便利层（Custom Tabs 集成）
 }
 
