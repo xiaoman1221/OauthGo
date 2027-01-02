@@ -155,21 +155,6 @@ func getTextClient(client *http.Client, rawURL string) (string, error) {
 	return readBody(resp.StatusCode, rawURL, resp.Body)
 }
 
-// postText 发起 POST 请求，接收文本响应（直连）
-func postText(rawURL string, form url.Values) (string, error) {
-	return postTextClient(httpClient, rawURL, form)
-}
-
-// postTextClient 使用指定客户端发起 POST 请求，接收文本响应
-func postTextClient(client *http.Client, rawURL string, form url.Values) (string, error) {
-	resp, err := client.PostForm(rawURL, form)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	return readBody(resp.StatusCode, rawURL, resp.Body)
-}
-
 func readBody(statusCode int, rawURL string, r io.Reader) (string, error) {
 	body, err := io.ReadAll(r)
 	if err != nil {

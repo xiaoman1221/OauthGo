@@ -101,10 +101,15 @@ func TestSAMLSLOSessionInvalidation(t *testing.T) {
 		t.Fatalf("断言签发后应记录会话参与者: %d", count)
 	}
 
-	// SP 发起签名 LogoutRequest（Redirect binding）
-	logoutURL, err := sp.MakeRedirectLogoutRequest(user.Username, "")
+	// SP 发起签名 LogoutRequest（Redirect binding）：用 MakeLogoutRequest 保留请求 ID，
+	// 供 ParseLogoutResponse 做 InResponseTo 防重放校验
+	logoutReq, err := sp.MakeLogoutRequest(sp.GetSLOBindingLocation(saml.HTTPRedirectBinding), user.Username)
 	if err != nil {
 		t.Fatalf("构造 LogoutRequest 失败: %v", err)
+	}
+	logoutURL, err := sp.RedirectLogoutRequestURL(logoutReq, "")
+	if err != nil {
+		t.Fatalf("生成 Redirect binding 登出地址失败: %v", err)
 	}
 	w := httptest.NewRecorder()
 	testEngine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, logoutURL.String(), nil))
@@ -124,9 +129,9 @@ func TestSAMLSLOSessionInvalidation(t *testing.T) {
 		t.Fatalf("SLO 后参与者记录应清理: %d", left)
 	}
 
-	// SP 验证 IdP 的 LogoutResponse（Redirect binding 签名）
+	// SP 验证 IdP 的 LogoutResponse（Redirect binding 签名 + InResponseTo 匹配本次请求）
 	respReq := httptest.NewRequest(http.MethodGet, w.Header().Get("Location"), nil)
-	if err := sp.ValidateLogoutResponseRequest(respReq); err != nil {
+	if _, err := sp.ParseLogoutResponse(respReq, []string{logoutReq.ID}); err != nil {
 		if ire, ok := err.(*saml.InvalidResponseError); ok {
 			t.Fatalf("SP 验证 LogoutResponse 失败: %v (原因: %v)", err, ire.PrivateErr)
 		}

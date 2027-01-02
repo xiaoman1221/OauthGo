@@ -73,6 +73,8 @@ func CASValidateService(service string) bool {
 
 // CASConsumeTicket 一次性消费 ST：校验有效期与 service 绑定，成功返回票据并标记已用。
 // CAS 规范：validate 必须原子地"校验即作废"，重复校验同一 ST 返回失败。
+// 占用采用原子 UPDATE（used=false → true）：并发校验同一 ST 只有一方成功，
+// 避免「先查后写」竞态下两张并发请求同时通过一次性校验。
 func CASConsumeTicket(id, service string) (*models.CASTicket, *models.User, error) {
 	if id == "" || service == "" {
 		return nil, nil, fmt.Errorf("缺少票据或 service")
@@ -89,9 +91,17 @@ func CASConsumeTicket(id, service string) (*models.CASTicket, *models.User, erro
 		return nil, nil, fmt.Errorf("INVALID_TICKET: ticket %s 已过期", id)
 	}
 	if t.Service != service {
+		// CAS 规范：service 不匹配时不消费票据
 		return nil, nil, fmt.Errorf("INVALID_SERVICE: ticket 与 service 不匹配")
 	}
-	database.DB.Model(&t).Update("used", true)
+	occupy := database.DB.Model(&models.CASTicket{}).
+		Where("id = ? AND used = ?", t.ID, false).Update("used", true)
+	if occupy.Error != nil {
+		return nil, nil, fmt.Errorf("INVALID_TICKET: 票据校验失败")
+	}
+	if occupy.RowsAffected == 0 {
+		return nil, nil, fmt.Errorf("INVALID_TICKET: ticket %s 已被使用（ST 一次性）", id)
+	}
 
 	var user models.User
 	if err := database.DB.First(&user, t.UserID).Error; err != nil {

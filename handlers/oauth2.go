@@ -555,6 +555,12 @@ func oauth2TokenByCode(c *gin.Context, app *models.App) {
 			return
 		}
 	}
+	// 防御纵深：授权码签发后用户可能已被封禁（封禁不吊销未兑换的 code），
+	// 与 refresh 分支保持一致，禁止换取令牌
+	if services.IsUserBanned(code.UserID) {
+		oauth2TokenError(c, http.StatusBadRequest, "invalid_grant", "账号已被封禁")
+		return
+	}
 	// 原子占用：防止并发请求把同一个授权码兑换两次（校验全部通过后再占用，失败尝试不消耗 code）
 	occupy := database.DB.Model(&models.OAuthCode{}).Where("id = ? AND used = ?", code.ID, false).Update("used", true)
 	if occupy.Error != nil || occupy.RowsAffected == 0 {

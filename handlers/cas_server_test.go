@@ -289,3 +289,44 @@ func TestCASLogoutRedirectsToService(t *testing.T) {
 	}
 	_ = io.Discard
 }
+
+// TestCASConsumeTicketConcurrent CAS ST 一次性语义的并发回归：
+// 两张并发校验同一 ST 时只有一方能成功（原子占用，杜绝"先查后写"竞态重复消费）。
+func TestCASConsumeTicketConcurrent(t *testing.T) {
+	user, _ := testUser(t)
+	service := "https://cas-concurrent.example.com/cb"
+	seedCASApp(t, service)
+	t.Cleanup(func() {
+		database.DB.Where("name = ?", "CAS 测试站").Delete(&models.App{})
+	})
+
+	w, _ := casLoginPOST(t, user.Username, testUserPassword, service)
+	loc, err := url.Parse(w.Header().Get("Location"))
+	if err != nil || !strings.HasPrefix(loc.String(), service) {
+		t.Fatalf("登录应 302 回 service: %d %s", w.Code, w.Body.String())
+	}
+	ticket := loc.Query().Get("ticket")
+
+	const racers = 8
+	results := make([]bool, racers) // results[i]=true 表示第 i 个并发校验成功
+	var wg sync.WaitGroup
+	for i := 0; i < racers; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			_, _, err := services.CASConsumeTicket(ticket, service)
+			results[idx] = err == nil
+		}(i)
+	}
+	wg.Wait()
+
+	successes := 0
+	for _, ok := range results {
+		if ok {
+			successes++
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("并发消费同一 ST 应恰好成功一次，实际 %d 次（结果 %v）", successes, results)
+	}
+}

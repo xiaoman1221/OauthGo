@@ -5,6 +5,7 @@ import (
 	"html"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"OauthGo/models"
@@ -28,6 +29,11 @@ import (
 
 const casXMLNamespace = "http://www.yale.edu/tp/cas"
 
+// casCleanupGate 过期票据清理的限频闸门（Unix 秒）：每个未登录的 /cas/login
+// 都会带起一次清理，用原子时间戳把频率限制到每分钟最多一次，避免高并发下
+// 大量 goroutine 同时 DELETE。
+var casCleanupGate atomic.Int64
+
 // CASLogin GET：登录入口
 func CASLogin(c *gin.Context) {
 	service := c.Query("service")
@@ -48,8 +54,11 @@ func CASLogin(c *gin.Context) {
 		casIssueTicketAndRedirect(c, session, service)
 		return
 	}
-	// 清理过期票据（顺带维护）
-	go services.CASCleanupTickets()
+	// 清理过期票据（限频：每分钟最多一次，避免每个请求都起 goroutine）
+	if now := time.Now().Unix(); casCleanupGate.Load()+60 < now {
+		casCleanupGate.Store(now)
+		go services.CASCleanupTickets()
+	}
 	renderCASLogin(c, service, "")
 }
 

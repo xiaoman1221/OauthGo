@@ -12,20 +12,6 @@ import (
 	"OauthGo/utils"
 )
 
-// extractSession 从选择页地址中提取 session 参数
-func extractSession(t *testing.T, pageURL string) string {
-	t.Helper()
-	u, err := url.Parse(pageURL)
-	if err != nil {
-		t.Fatalf("解析选择页地址失败: %v %s", err, pageURL)
-	}
-	s := u.Query().Get("session")
-	if s == "" {
-		t.Fatalf("选择页地址缺少 session: %s", pageURL)
-	}
-	return s
-}
-
 // TestAppLoginSelectionPage 彩虹/REST act=login 未指定 type → 登录方式选择页（第三方渠道 + 账密兜底）
 func TestAppLoginSelectionPage(t *testing.T) {
 	app := seedApp(t)
