@@ -16,6 +16,9 @@ type SAMLSP struct {
 	EntityID string `gorm:"uniqueIndex;size:255;not null" json:"entity_id"`
 	// ACSURL 断言消费服务地址（Response POST 的目标），必须 https（本地调试可为 http）
 	ACSURL string `gorm:"size:255;not null" json:"acs_url"`
+	// SLOURL SP 的 SingleLogoutService 地址（可选）：配置后 IdP metadata 声明该 SP
+	// 支持单点登出，SP 可向 /saml/slo 发 LogoutRequest，IdP 也会向该地址传播登出
+	SLOURL string `gorm:"size:255" json:"slo_url"`
 	// NameIDFormat 签发断言的 NameID 格式（空 = unspecified）
 	NameIDFormat string `gorm:"size:128;default:urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified" json:"name_id_format"`
 	// Attributes 断言附加属性映射（JSON 对象：SAML 属性名 -> 用户字段名，

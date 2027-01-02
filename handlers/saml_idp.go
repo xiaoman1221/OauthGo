@@ -85,7 +85,21 @@ func SAMLSSO(c *gin.Context) {
 	idp.ServeSSO(c.Writer, c.Request)
 }
 
-// samlSessionProvider crewjam SessionProvider 实现：把 OauthGo 会话映射为 SAML Session
+// SAMLSLO 单点登出端点（SP 发起 SLO）：
+// SP 发来 LogoutRequest 时销毁本平台会话，并向该会话关联的其他 SP
+// 传播 LogoutRequest（crewjam front-channel 流程），最后回 LogoutResponse。
+func SAMLSLO(c *gin.Context) {
+	idp, err := services.BuildSAMLIdP(baseHost(), samlSessionProvider{})
+	if err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "SAML IdP 未就绪："+err.Error())
+		return
+	}
+	idp.ServeSLO(c.Writer, c.Request)
+}
+
+// samlSessionProvider crewjam SessionProvider 实现：把 OauthGo 会话映射为 SAML Session。
+// 同时实现 SessionParticipantTracker（记录会话参与者供 SLO 传播）与
+// SessionInvalidator（收到 SP 的 LogoutRequest 时销毁平台会话）。
 type samlSessionProvider struct{}
 
 func (samlSessionProvider) GetSession(w http.ResponseWriter, r *http.Request, req *saml.IdpAuthnRequest) *saml.Session {
@@ -101,6 +115,111 @@ func (samlSessionProvider) GetSession(w http.ResponseWriter, r *http.Request, re
 
 	// 无会话：按 crewjam 契约自行完成响应（渲染登录页，SAMLRequest 原样回传后重走 SSO）
 	renderSAMLLogin(w, r, req, "")
+	return nil
+}
+
+// ---------- SLO：会话参与者追踪 + 会话销毁 ----------
+
+// AddSessionParticipant 断言签发后记录参与者（会话 × SP），供单点登出传播。
+// 同一会话对同一 SP 只保留一条记录（数据库唯一索引幂等）。
+func (samlSessionProvider) AddSessionParticipant(r *http.Request, session *saml.Session, participant saml.SessionParticipant) error {
+	if session == nil || session.ID == "" || participant.ServiceProviderID == "" {
+		return nil
+	}
+	var owner models.UserSession
+	if err := database.DB.Where("id = ?", session.ID).First(&owner).Error; err != nil {
+		return nil // 会话已失效：不记录
+	}
+	row := models.SAMLSessionParticipant{
+		SessionID:    session.ID,
+		UserID:       owner.UserID,
+		EntityID:     participant.ServiceProviderID,
+		NameID:       participant.NameID.Value,
+		NameIDFormat: participant.NameID.Format,
+		SessionIndex: participant.SessionIndex,
+	}
+	if err := database.DB.Where("session_id = ? AND entity_id = ?", row.SessionID, row.EntityID).
+		Assign(row).FirstOrCreate(&row).Error; err != nil {
+		return err
+	}
+	return nil
+}
+
+// SessionParticipants 返回 match 命中的全部参与者（供 SLO 传播）。
+// crewjam 以 match(req.MatchesSession / 按 ID 匹配) 过滤，这里逐条构造
+// saml.Session（NameID / SessionIndex 取参与者记录）交给 crewjam 判断。
+func (samlSessionProvider) SessionParticipants(r *http.Request, match func(*saml.Session) bool) ([]saml.SessionParticipant, error) {
+	// 仅返回平台会话仍有效的参与者（登出/过期会话不再传播）
+	active := database.DB.Model(&models.UserSession{}).
+		Select("id").Where("expires_at > ?", time.Now())
+	var rows []models.SAMLSessionParticipant
+	if err := database.DB.Where("session_id IN (?)", active).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]saml.SessionParticipant, 0, len(rows))
+	for _, row := range rows {
+		session := &saml.Session{
+			ID:     row.SessionID,
+			NameID: row.NameID,
+			Index:  row.SessionIndex,
+		}
+		if !match(session) {
+			continue
+		}
+		out = append(out, saml.SessionParticipant{
+			ServiceProviderID: row.EntityID,
+			NameID: saml.NameID{
+				Value:  row.NameID,
+				Format: row.NameIDFormat,
+			},
+			SessionIndex: row.SessionIndex,
+		})
+	}
+	return out, nil
+}
+
+// InvalidateSession 实现 crewjam SessionInvalidator：SP 发来的 LogoutRequest
+// 验证通过后销毁命中的平台会话（数据库记录 + 参与者记录 + 当前浏览器 Cookie）。
+func (samlSessionProvider) InvalidateSession(w http.ResponseWriter, r *http.Request, req *saml.IdpLogoutRequest) error {
+	// 找到 LogoutRequest 命中的会话参与者（NameID / SessionIndex 匹配）
+	var rows []models.SAMLSessionParticipant
+	if err := database.DB.Find(&rows).Error; err != nil {
+		return err
+	}
+	matched := map[string]bool{} // sessionID -> true
+	for _, row := range rows {
+		session := &saml.Session{ID: row.SessionID, NameID: row.NameID, Index: row.SessionIndex}
+		if req.MatchesSession(session) {
+			matched[row.SessionID] = true
+		}
+	}
+	if len(matched) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(matched))
+	for id := range matched {
+		ids = append(ids, id)
+	}
+	database.DB.Where("id IN (?)", ids).Delete(&models.UserSession{})
+	database.DB.Where("session_id IN (?)", ids).Delete(&models.SAMLSessionParticipant{})
+	// 当前浏览器命中的会话被登出时清除 Cookie
+	if ck, err := r.Cookie(services.SessionCookieName); err == nil && matched[ck.Value] {
+		http.SetCookie(w, &http.Cookie{
+			Name:     services.SessionCookieName,
+			Value:    "",
+			Path:     "/",
+			MaxAge:   -1,
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+			Secure:   services.SessionCookieSecure(),
+		})
+	}
+	services.RecordAudit(services.AuditEntry{
+		Action: "auth.saml.slo", Result: services.AuditResultSuccess,
+		Resource: "saml", Method: r.Method, Path: r.URL.Path,
+		IP: clientIPFrom(r), UserAgent: r.UserAgent(), Status: http.StatusOK,
+		Message: fmt.Sprintf("SAML SLO 销毁 %d 个平台会话", len(matched)),
+	})
 	return nil
 }
 
@@ -306,6 +425,7 @@ func ListSAMLSPs(c *gin.Context) {
 		"endpoints": gin.H{
 			"metadata_url": baseHost() + "/saml/metadata",
 			"sso_url":      baseHost() + "/saml/sso",
+			"slo_url":      baseHost() + "/saml/slo",
 			"entity_id":    baseHost() + "/saml/metadata",
 		},
 	})
@@ -346,6 +466,7 @@ func SaveSAMLSP(c *gin.Context) {
 		Name         string `json:"name" binding:"required"`
 		EntityID     string `json:"entity_id" binding:"required"`
 		ACSURL       string `json:"acs_url" binding:"required"`
+		SLOURL       string `json:"slo_url"`
 		NameIDFormat string `json:"name_id_format"`
 		Attributes   string `json:"attributes"`
 		SpCert       string `json:"sp_cert"`
@@ -357,9 +478,14 @@ func SaveSAMLSP(c *gin.Context) {
 	}
 	req.EntityID = strings.TrimSpace(req.EntityID)
 	req.ACSURL = strings.TrimSpace(req.ACSURL)
+	req.SLOURL = strings.TrimSpace(req.SLOURL)
 	req.SpCert = strings.TrimSpace(req.SpCert)
 	if !strings.HasPrefix(req.ACSURL, "http://") && !strings.HasPrefix(req.ACSURL, "https://") {
 		utils.FailBadRequest(c, "ACS 地址必须以 http(s):// 开头")
+		return
+	}
+	if req.SLOURL != "" && !strings.HasPrefix(req.SLOURL, "http://") && !strings.HasPrefix(req.SLOURL, "https://") {
+		utils.FailBadRequest(c, "SLO 地址必须以 http(s):// 开头")
 		return
 	}
 	// SpCert 提供时校验 PEM 可解析
@@ -394,7 +520,7 @@ func SaveSAMLSP(c *gin.Context) {
 			utils.FailNotFound(c, "SP 不存在")
 			return
 		}
-		sp.Name, sp.EntityID, sp.ACSURL, sp.NameIDFormat, sp.Attributes, sp.SpCert, sp.Enabled = req.Name, req.EntityID, req.ACSURL, format, req.Attributes, req.SpCert, enabled
+		sp.Name, sp.EntityID, sp.ACSURL, sp.SLOURL, sp.NameIDFormat, sp.Attributes, sp.SpCert, sp.Enabled = req.Name, req.EntityID, req.ACSURL, req.SLOURL, format, req.Attributes, req.SpCert, enabled
 		if err := database.DB.Save(&sp).Error; err != nil {
 			utils.FailBadRequest(c, "保存失败："+err.Error())
 			return
@@ -403,7 +529,7 @@ func SaveSAMLSP(c *gin.Context) {
 		return
 	}
 
-	sp := models.SAMLSP{Name: req.Name, OwnerID: currentUserID(c), EntityID: req.EntityID, ACSURL: req.ACSURL, NameIDFormat: format, Attributes: req.Attributes, SpCert: req.SpCert, Enabled: enabled}
+	sp := models.SAMLSP{Name: req.Name, OwnerID: currentUserID(c), EntityID: req.EntityID, ACSURL: req.ACSURL, SLOURL: req.SLOURL, NameIDFormat: format, Attributes: req.Attributes, SpCert: req.SpCert, Enabled: enabled}
 	if err := database.DB.Create(&sp).Error; err != nil {
 		utils.FailBadRequest(c, "创建失败："+err.Error())
 		return

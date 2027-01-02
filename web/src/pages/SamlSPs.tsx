@@ -58,6 +58,7 @@ interface SPForm {
   name: string
   entity_id: string
   acs_url: string
+  slo_url: string
   name_id_format: string
   sp_cert: string
   enabled: boolean
@@ -68,15 +69,16 @@ const emptySP: SPForm = {
   name: '',
   entity_id: '',
   acs_url: '',
+  slo_url: '',
   name_id_format: 'unspecified',
   sp_cert: '',
   enabled: true
 }
 
-export default function SamlSPs() {
+export default function SamlSPs({ embedded = false }: { embedded?: boolean }) {
   const [sps, setSps] = useState<SamlSP[]>([])
   const [owners, setOwners] = useState<Record<string, { id: number; name: string; username: string }>>({})
-  const [endpoints, setEndpoints] = useState({ metadata_url: '', sso_url: '', entity_id: '' })
+  const [endpoints, setEndpoints] = useState({ metadata_url: '', sso_url: '', slo_url: '', entity_id: '' })
   const [cert, setCert] = useState<SamlCertInfo | null>(null)
   const [loading, setLoading] = useState(false)
 
@@ -92,7 +94,7 @@ export default function SamlSPs() {
       const [listData, certData] = await Promise.all([samlApi.list(), samlApi.cert()])
       setSps(listData.list || [])
       setOwners(listData.owners || {})
-      setEndpoints(listData.endpoints || { metadata_url: '', sso_url: '', entity_id: '' })
+      setEndpoints(listData.endpoints || { metadata_url: '', sso_url: '', slo_url: '', entity_id: '' })
       setCert(certData)
     } catch (err) {
       toast.error((err as Error).message)
@@ -116,6 +118,7 @@ export default function SamlSPs() {
       name: sp.name,
       entity_id: sp.entity_id,
       acs_url: sp.acs_url,
+      slo_url: sp.slo_url || '',
       name_id_format: sp.name_id_format || 'unspecified',
       sp_cert: '',
       enabled: sp.enabled
@@ -132,12 +135,17 @@ export default function SamlSPs() {
       toast.error('ACS 地址必须以 http(s):// 开头')
       return
     }
+    if (form.slo_url.trim() && !/^https?:\/\//.test(form.slo_url.trim())) {
+      toast.error('SLO 地址必须以 http(s):// 开头')
+      return
+    }
     setSaving(true)
     try {
       const payload: Record<string, unknown> = {
         name: form.name.trim(),
         entity_id: form.entity_id.trim(),
         acs_url: form.acs_url.trim(),
+        slo_url: form.slo_url.trim(),
         name_id_format: form.name_id_format === 'unspecified' ? '' : form.name_id_format,
         enabled: form.enabled
       }
@@ -189,10 +197,12 @@ export default function SamlSPs() {
 
   return (
     <>
-      <PageHeader
-        title="SAML 服务提供方"
-        description="把本平台作为 SAML 2.0 IdP 接入下游应用：注册 SP、分发 metadata，外部系统即可跳转本平台完成统一登录。"
-      />
+      {!embedded && (
+        <PageHeader
+          title="SAML 服务提供方"
+          description="把本平台作为 SAML 2.0 IdP 接入下游应用：注册 SP、分发 metadata，外部系统即可跳转本平台完成统一登录。"
+        />
+      )}
 
       <div className="space-y-6">
         {/* 端点信息 */}
@@ -210,6 +220,11 @@ export default function SamlSPs() {
               <span className="w-28 shrink-0 text-muted-foreground">SSO URL</span>
               <code className="min-w-0 flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-xs">{endpoints.sso_url || '-'}</code>
               <CopyButton text={endpoints.sso_url} label="SSO URL " />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="w-28 shrink-0 text-muted-foreground">SLO URL</span>
+              <code className="min-w-0 flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-xs">{endpoints.slo_url || '-'}</code>
+              <CopyButton text={endpoints.slo_url} label="SLO URL " />
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="w-28 shrink-0 text-muted-foreground">IdP EntityID</span>
@@ -252,12 +267,13 @@ export default function SamlSPs() {
           </div>
           <div className="p-0">
             <div className="overflow-hidden rounded-md border border-border bg-card">
-              <Table className="min-w-[760px]">
+              <Table className="min-w-[900px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-32">名称</TableHead>
                     <TableHead>EntityID</TableHead>
                     <TableHead>ACS 地址</TableHead>
+                    <TableHead>SLO 地址</TableHead>
                     <TableHead className="w-36">创建人</TableHead>
                     <TableHead className="w-20">状态</TableHead>
                     <TableHead className="w-44 text-right">操作</TableHead>
@@ -266,14 +282,14 @@ export default function SamlSPs() {
                 <TableBody>
                   {loading && (
                     <TableRow>
-                      <TableCell colSpan={6} className="h-20 text-center text-sm text-muted-foreground">
+                      <TableCell colSpan={7} className="h-20 text-center text-sm text-muted-foreground">
                         加载中…
                       </TableCell>
                     </TableRow>
                   )}
                   {!loading && sps.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={6} className="h-20 text-center text-sm text-muted-foreground">
+                      <TableCell colSpan={7} className="h-20 text-center text-sm text-muted-foreground">
                         暂无注册的 SP，点击「注册 SP」接入第一个下游应用
                       </TableCell>
                     </TableRow>
@@ -286,6 +302,9 @@ export default function SamlSPs() {
                       </TableCell>
                       <TableCell className="max-w-[200px] truncate font-mono text-xs" title={sp.acs_url}>
                         {sp.acs_url}
+                      </TableCell>
+                      <TableCell className="max-w-[180px] truncate font-mono text-xs" title={sp.slo_url || '未配置（不参与单点登出）'}>
+                        {sp.slo_url || <span className="text-muted-foreground">未配置</span>}
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">{ownerName(sp)}</TableCell>
                       <TableCell>
@@ -365,6 +384,13 @@ export default function SamlSPs() {
             <details className="rounded-md border border-border px-3 py-2">
               <summary className="cursor-pointer text-sm text-muted-foreground">高级参数</summary>
               <div className="mt-3 space-y-3">
+                <div className="space-y-1">
+                  <Label>SLO 登出地址（可选）</Label>
+                  <Input value={form.slo_url} onChange={(e) => setForm({ ...form, slo_url: e.target.value })} placeholder="https://sp.example.com/slo" className="font-mono text-xs" />
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    SP 的 Single Logout 服务地址。填写后 SP 发来的 LogoutRequest 会销毁本平台会话，并向该用户其他已登录 SP 传播登出；未填则该 SP 不参与单点登出。
+                  </p>
+                </div>
                 <div className="space-y-1">
                   <Label>SP 签名证书（PEM，可选）</Label>
                   <Textarea

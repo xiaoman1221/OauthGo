@@ -3,6 +3,7 @@ package services
 import (
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"OauthGo/config"
 	"OauthGo/database"
 	"OauthGo/models"
 
@@ -130,7 +132,43 @@ func (p *samlSPProvider) GetServiceProvider(r *http.Request, serviceProviderID s
 		return nil, fmt.Errorf("SP %s 的 ACS 地址无效", sp.EntityID)
 	}
 	isDefault := true
+	// SSODescriptor 一并构造：KeyDescriptor（SP 签名证书，验证签名过的
+	// AuthnRequest/LogoutRequest）与 SingleLogoutServices（SLO 端点）都在其中。
+	// 注意不能先设字段再覆盖 SSODescriptor——嵌入结构整体赋值会清掉已设字段。
+	sso := saml.SSODescriptor{}
+	// SP 配置了签名证书时加入 KeyDescriptor，IdP 据此验证签名过的 AuthnRequest
+	if cert := parseSAMLSPPublicCert(sp.SpCert); cert != nil {
+		sso.KeyDescriptors = []saml.KeyDescriptor{
+			{
+				Use: "signing",
+				KeyInfo: saml.KeyInfo{
+					X509Data: saml.X509Data{
+						X509Certificates: []saml.X509Certificate{
+							{Data: base64.StdEncoding.EncodeToString(cert.Raw)},
+						},
+					},
+				},
+			},
+		}
+	}
+	// SP 配置了 SLO 地址时声明其 SingleLogoutService（HTTP-POST + HTTP-Redirect），
+	// SP 即可向 /saml/slo 发 LogoutRequest，IdP 也会向该地址传播登出
+	if slo := strings.TrimSpace(sp.SLOURL); slo != "" {
+		if sloURL, err := url.Parse(slo); err == nil && sloURL.String() != "" {
+			sso.SingleLogoutServices = []saml.Endpoint{
+				{
+					Binding:  saml.HTTPPostBinding,
+					Location: sloURL.String(),
+				},
+				{
+					Binding:  saml.HTTPRedirectBinding,
+					Location: sloURL.String(),
+				},
+			}
+		}
+	}
 	descriptor := saml.SPSSODescriptor{
+		SSODescriptor: sso,
 		AssertionConsumerServices: []saml.IndexedEndpoint{
 			{
 				Binding:   saml.HTTPPostBinding,
@@ -140,22 +178,7 @@ func (p *samlSPProvider) GetServiceProvider(r *http.Request, serviceProviderID s
 			},
 		},
 	}
-	// SP 配置了签名证书时加入 KeyDescriptor，IdP 据此验证签名过的 AuthnRequest
 	if cert := parseSAMLSPPublicCert(sp.SpCert); cert != nil {
-		descriptor.SSODescriptor = saml.SSODescriptor{
-			KeyDescriptors: []saml.KeyDescriptor{
-				{
-					Use: "signing",
-					KeyInfo: saml.KeyInfo{
-						X509Data: saml.X509Data{
-							X509Certificates: []saml.X509Certificate{
-								{Data: base64.StdEncoding.EncodeToString(cert.Raw)},
-							},
-						},
-					},
-				},
-			},
-		}
 		descriptor.AuthnRequestsSigned = &isDefault
 	}
 	return &saml.EntityDescriptor{
@@ -183,6 +206,8 @@ func parseSAMLSPPublicCert(certPEM string) *x509.Certificate {
 
 // BuildSAMLIdP 构造 crewjam IdentityProvider（metadata/sso 地址由部署 HOST 决定）。
 // SessionProvider 由 handlers 注入（OauthGo 会话 / 登录页渲染在 handlers 层完成）。
+// LogoutURL 开启 IdP 端 SLO：SP 发来的 LogoutRequest 在 /saml/slo 处理；
+// LogoutStateKey 用于登出传播过程的防篡改状态 Cookie。
 func BuildSAMLIdP(baseHost string, sessionProvider saml.SessionProvider) (*saml.IdentityProvider, error) {
 	key, cert, err := ParseSAMLKeyPair()
 	if err != nil {
@@ -196,13 +221,25 @@ func BuildSAMLIdP(baseHost string, sessionProvider saml.SessionProvider) (*saml.
 	if err != nil {
 		return nil, fmt.Errorf("HOST 配置无效: %w", err)
 	}
+	sloURL, err := url.Parse(baseHost + "/saml/slo")
+	if err != nil {
+		return nil, fmt.Errorf("HOST 配置无效: %w", err)
+	}
 	return &saml.IdentityProvider{
 		Key:                     key,
 		Certificate:             cert,
 		MetadataURL:             *metadataURL,
 		SSOURL:                  *ssoURL,
+		LogoutURL:               *sloURL,
+		LogoutStateKey:          samlLogoutStateKey(),
 		ServiceProviderProvider: &samlSPProvider{},
 		SessionProvider:         sessionProvider,
 		SignatureMethod:         "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
 	}, nil
+}
+
+// samlLogoutStateKey 由控制台 JWT 密钥派生 crewjam 登出状态 Cookie 密钥（32 字节）
+func samlLogoutStateKey() []byte {
+	sum := sha256.Sum256([]byte("oauthgo-saml-slo:" + config.AppConfig.JWTKey))
+	return sum[:]
 }

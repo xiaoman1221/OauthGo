@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Plus } from 'lucide-react'
 import { PageHeader } from '@/components/page-header'
@@ -33,6 +34,8 @@ import { ConfirmDialog } from '@/components/ui/confirm'
 import { CodeBlock } from '@/components/code-block'
 import { appsApi, providersApi, sdkApi, type App, type Provider, type SdkInfo } from '@/lib/api'
 import { useIsAdmin } from '@/store/user'
+import SamlSPs from '@/pages/SamlSPs'
+import AuthServers from '@/pages/AuthServers'
 
 const TYPE_LABELS: Record<string, string> = {
   wechat: '微信',
@@ -86,6 +89,7 @@ interface AppForm {
   schemes: string
   redirect_uris: string
   sample_params: string
+  cas_services: string
   enable_refresh: boolean
   status: number
   regenerate_key: boolean
@@ -102,6 +106,7 @@ const emptyForm: AppForm = {
   schemes: '',
   redirect_uris: '',
   sample_params: '',
+  cas_services: '',
   enable_refresh: false,
   status: 1,
   regenerate_key: false
@@ -126,6 +131,9 @@ const formatSampleParams = (params?: Record<string, string>): string =>
 
 export default function Apps() {
   const isAdmin = useIsAdmin()
+  const [searchParams] = useSearchParams()
+  // /saml 旧路由重定向到 /apps?tab=saml；默认接入应用
+  const [tab, setTab] = useState(searchParams.get('tab') === 'saml' ? 'saml' : 'apps')
   const [apps, setApps] = useState<App[]>([])
   const [providers, setProviders] = useState<Provider[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -204,6 +212,7 @@ export default function Apps() {
       schemes: row.schemes || '',
       redirect_uris: (row.redirect_uris || []).join('\n'),
       sample_params: formatSampleParams(row.sample_params),
+      cas_services: (row.cas_services || []).join('\n'),
       enable_refresh: !!row.enable_refresh,
       status: row.status,
       regenerate_key: false
@@ -225,6 +234,10 @@ export default function Apps() {
       .map((s) => s.trim())
       .filter(Boolean),
     sample_params: parseSampleParams(form.sample_params),
+    cas_services: form.cas_services
+      .split(/\n/)
+      .map((s) => s.trim())
+      .filter(Boolean),
     enable_refresh: form.enable_refresh,
     status: form.status,
     regenerate_key: regenerateKey
@@ -386,17 +399,25 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
 
   return (
     <div>
-      <PageHeader
-        title="应用管理"
-        description="应用即接入本站点的目标站点。创建后生成 AppID 与 AppKey，供彩虹协议与 REST 接口调用。"
-        actions={
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4" /> 新建应用
-          </Button>
-        }
-      />
+      <Tabs value={tab} onValueChange={setTab} className="space-y-4">
+        <TabsList className="flex flex-wrap">
+          <TabsTrigger value="apps">接入应用</TabsTrigger>
+          <TabsTrigger value="saml">SAML 服务提供方</TabsTrigger>
+          <TabsTrigger value="auth-servers">认证服务端</TabsTrigger>
+        </TabsList>
 
-      <div className="overflow-hidden rounded-md border border-border bg-card">
+        <TabsContent value="apps" className="space-y-6">
+          <PageHeader
+            title="应用管理"
+            description="应用即接入本站点的目标站点。创建后生成 AppID 与 AppKey，供彩虹协议与 REST 接口调用。"
+            actions={
+              <Button onClick={openCreate}>
+                <Plus className="h-4 w-4" /> 新建应用
+              </Button>
+            }
+          />
+
+          <div className="overflow-hidden rounded-md border border-border bg-card">
         <Table className="min-w-[900px]">
           <TableHeader>
             <TableRow>
@@ -542,6 +563,17 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
           </div>
         </div>
       )}
+
+        </TabsContent>
+
+        <TabsContent value="saml">
+          <SamlSPs embedded />
+        </TabsContent>
+
+        <TabsContent value="auth-servers">
+          <AuthServers />
+        </TabsContent>
+      </Tabs>
 
       {/* 创建/编辑弹窗：基础配置常显，回调白名单 / scheme / 示例参数等收进「高级参数」折叠区，收起态单屏无滚动 */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -738,6 +770,20 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
                   <p className="text-xs leading-relaxed text-muted-foreground">
                     每行一个完整回调地址（按 scheme+host+path 匹配，忽略 query，故接入方在回跳地址上追加动态参数也能通过）。接入标准 OAuth2 / OIDC（authorization code flow）时必填；移动端 / PC 可填已登记 scheme 的
                     <code className="mx-1">scheme://</code>地址（此时必须使用 PKCE）。
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>CAS service 白名单</Label>
+                  <Textarea
+                    value={form.cas_services}
+                    onChange={(e) => setForm({ ...form, cas_services: e.target.value })}
+                    rows={2}
+                    placeholder={'https://app.example.com/cas/callback'}
+                  />
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    每行一个完整 service 地址（逐字节精确匹配）。配置后该应用可作为 CAS 客户端接入：
+                    <code className="mx-1">/cas/login?service=…</code>签发 ST（30 秒一次性），支持 CAS 1.0 / 2.0 / 3.0 校验与 Single Sign-Out；留空则该应用不参与 CAS 协议。
                   </p>
                 </div>
 

@@ -20,7 +20,10 @@ type App struct {
 	Schemes     string    `gorm:"type:text" json:"schemes"`           // 自定义 scheme 白名单（每行一个，iOS/Android/HarmonyOS/PC scheme 回跳使用，如 myapp）
 	RedirectURIs string   `gorm:"type:text" json:"redirect_uris"`     // OAuth2/OIDC 回调地址白名单（JSON 数组，按 scheme+host+path 匹配，忽略 query；移动端可填 scheme:// 回调）
 	SampleParams string   `gorm:"type:text" json:"sample_params"`     // 接入示例参数（JSON 对象）：接入方自带参数的样例值，仅用于生成接入文档示例，不参与校验
-	EnableRefresh bool    `gorm:"default:false" json:"enable_refresh"` // OAuth2 是否签发 refresh_token
+	// CASServices CAS 协议接入的 service 白名单（JSON 数组，每项为一个完整 URL）。
+	// CAS 规范要求 service 逐字节精确匹配（含 query），不命中白名单的登录/校验请求一律拒绝
+	CASServices   string    `gorm:"type:text" json:"-"`                 // JSON 数组（输出经 appView 解析为 cas_services）
+	EnableRefresh bool      `gorm:"default:false" json:"enable_refresh"` // OAuth2 是否签发 refresh_token
 	Status      int       `gorm:"default:1" json:"status"`             // 1 启用 / 0 禁用
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`

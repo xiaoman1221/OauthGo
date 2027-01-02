@@ -9,12 +9,14 @@
 
 ## 功能特性
 
-- **接入协议** - 彩虹兼容 / REST 签名 / OAuth2-OIDC（PKCE + Discovery）
+- **接入协议** - 彩虹兼容 / REST 签名 / OAuth2-OIDC（PKCE + Discovery）/ CAS 服务端
 - **多端 SDK** - KMP 共享核心，一套代码三端通用
 - **登录渠道** - 20 个第三方渠道 + 通用 OAuth2/OIDC 外部身份源
 - **企业身份源** - LDAP 账密直验（无感回退）、CAS 统一认证跳转
-- **SAML 2.0** - 双端：作为 IdP 对外 SSO（SP 注册管理）+ 作为 SP 接入外部 IdP
+- **SAML 2.0** - 双端：作为 IdP 对外 SSO + SLO（SP 注册管理）+ 作为 SP 接入外部 IdP
 - **IDP / CAS** - 平台账号密码或 Passkey 直接授权
+- **CAS 服务端** - 对外提供 CAS 1.0/2.0/3.0 校验 + Single Sign-Out
+- **LDAP 服务端** - 对外提供标准 LDAP bind + search 目录服务
 - **Passkey** - 无密码登录与通行密钥管理
 - **应用管理** - 四种接入模式、回调白名单、多平台支持
 - **用户系统** - 注册登录、改密找回、第三方绑定
@@ -113,6 +115,9 @@ make                   # 一键构建前端 + 后端（等价于 bash build.sh�
 | 彩虹协议 | `/connect.php`（`/api/connect.php` 别名） | `act=login/callback/query`，GET/POST，兼容彩虹官方客户端（仅 Web 平台应用） |
 | REST 接口 | `/api/v1/oauth` | `login` / `userinfo` / `query`，MD5 签名鉴权 |
 | OAuth2/OIDC | `/authorize` `/token` `/userinfo` `/jwks` `/revoke` `/introspect` `/.well-known/openid-configuration` | 标准授权服务器，`/api/oauth2/*` 为等价别名 |
+| CAS 服务端 | `/cas/login` `/cas/logout` `/cas/validate` `/cas/serviceValidate` `/cas/p3/serviceValidate` | 对外 CAS 协议（service 白名单在应用管理配置；logout 含 Single Sign-Out） |
+| SAML IdP | `/saml/metadata` `/saml/sso` `/saml/slo` | 对外 SAML 2.0 SSO 与 SLO（SP 登记含 SLO 地址即可参与单点登出） |
+| LDAP 服务端 | `ldap://HOST:1389`（端口可配） | 标准 LDAP bind + search（系统设置或应用管理「认证服务端」页配置） |
 | 设备码授权 | `/device/authorize` `/device`（审批页）+ `POST /token`（`grant_type=urn:ietf:params:oauth:grant-type:device_code`） | RFC 8628，PC 端推荐；REST 风格端点 `/api/v1/device/*` 与之共用同一套状态机 |
 | 第三方登录 | `/api/oauth` | 渠道发起/回调、主站登录、公开渠道列表 |
 | 认证 | `/api/auth` | 注册、登录、验证码、找回密码、用户中心、第三方绑定、一次性登录码兑换 |

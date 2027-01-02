@@ -9,7 +9,6 @@ import Dashboard from '@/pages/Dashboard'
 import Apps from '@/pages/Apps'
 import Logins from '@/pages/Logins'
 import Providers from '@/pages/Providers'
-import SamlSPs from '@/pages/SamlSPs'
 import ProviderDocs from '@/pages/ProviderDocs'
 import SecurityCenter from '@/pages/SecurityCenter'
 import ServiceDocs from '@/pages/ServiceDocs'
@@ -75,7 +74,7 @@ export default function App() {
           path="/saml"
           element={
             <RequireAdmin>
-              <SamlSPs />
+              <Navigate to="/apps?tab=saml" replace />
             </RequireAdmin>
           }
         />

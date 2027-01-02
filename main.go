@@ -29,6 +29,9 @@ func main() {
 	}
 
 	r := router.Setup()
+	// LDAP 目录服务端（对外提供 bind + search）：按系统设置启动，设置变更时由
+	// settings 更新流程重启（services.StartLDAPServer）
+	services.StartLDAPServer()
 	log.Println("OauthGo Powered By xiaoman1221")
 	log.Println("OauthGo [https://github.com/xiaoman1221/OauthGo]")
 	log.Printf("OauthGo 服务已启动: %s", config.AppConfig.Host)

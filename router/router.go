@@ -63,14 +63,33 @@ func Setup() *gin.Engine {
 		r.GET("/app-login/go", handlers.AppLoginRedirect)
 		r.POST("/app-login/password", handlers.AppLoginPassword)
 
-		// SAML 2.0 IdP（对外提供 Web Browser SSO）：metadata / SSO 端点公开（SAML 协议语义），
-		// 未登录时 SSO 渲染登录页；/saml/login 为该页的账密提交（本地账密 + LDAP 回退）
+		// SAML 2.0 IdP（对外提供 Web Browser SSO）：metadata / SSO / SLO 端点公开（SAML 协议语义），
+		// 未登录时 SSO 渲染登录页；/saml/login 为该页的账密提交（本地账密 + LDAP 回退）；
+		// /saml/slo 处理 SP 发来的 LogoutRequest（SLO）：销毁平台会话并传播到其他 SP
 		samlPub := r.Group("/saml")
 		{
 			samlPub.GET("/metadata", handlers.SAMLIdPMetadata)
 			samlPub.GET("/sso", handlers.SAMLSSO)
 			samlPub.POST("/sso", handlers.SAMLSSO)
 			samlPub.POST("/login", handlers.SAMLLogin)
+			samlPub.GET("/slo", handlers.SAMLSLO)
+			samlPub.POST("/slo", handlers.SAMLSLO)
+		}
+
+		// CAS 服务端（对外提供 CAS 协议 SSO）：登录 / 登出 / 票据校验（CAS 1.0 / 2.0 / 3.0）。
+		// service 白名单在应用管理配置；/cas/logout 含 Single Sign-Out back-channel 通知
+		cas := r.Group("/cas")
+		{
+			cas.GET("/login", handlers.CASLogin)
+			cas.POST("/login", handlers.CASLoginPost)
+			cas.GET("/logout", handlers.CASLogout)
+			cas.POST("/logout", handlers.CASLogout)
+			cas.GET("/validate", handlers.CASValidate)
+			cas.POST("/validate", handlers.CASValidate)
+			cas.GET("/serviceValidate", handlers.CASServiceValidate)
+			cas.POST("/serviceValidate", handlers.CASServiceValidate)
+			cas.GET("/p3/serviceValidate", handlers.CASP3ServiceValidate)
+			cas.POST("/p3/serviceValidate", handlers.CASP3ServiceValidate)
 		}
 
 		// SAML 渠道（SP 角色）的 SP metadata：外部 IdP 登记本平台时可直接填该地址
@@ -263,6 +282,10 @@ func Setup() *gin.Engine {
 				samlAdmin.GET("/cert", handlers.SAMLSPCertInfo)
 				samlAdmin.POST("/cert/regenerate", handlers.SAMLSPCertRegenerate)
 			}
+
+			// CAS / LDAP 对外服务信息（管理员；LDAP 服务配置走系统设置 ldap_server_*）
+			authed.GET("/cas/info", middleware.AdminOnly(), handlers.CASClientInfo)
+			authed.GET("/ldap-server/status", middleware.AdminOnly(), handlers.LDAPServerStatus)
 		}
 	}
 
@@ -361,7 +384,7 @@ func serveFrontend(r *gin.Engine) {
 }
 
 // reservedBackendPrefixes 后端接口路径前缀（含子路径）
-var reservedBackendPrefixes = []string{"/api", "/oauth2", "/.well-known", "/connect.php", "/device", "/app-login"}
+var reservedBackendPrefixes = []string{"/api", "/oauth2", "/.well-known", "/connect.php", "/device", "/app-login", "/cas", "/saml"}
 
 // reservedBackendPaths OAuth2 端点的精确路径（方法未注册时同样不能回退前端页面）
 var reservedBackendPaths = map[string]struct{}{

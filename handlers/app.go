@@ -26,6 +26,7 @@ type AppRequest struct {
 	Schemes       string            `json:"schemes"`                        // 自定义 scheme 白名单（每行一个，移动端 / PC scheme 回跳）
 	RedirectURIs  []string          `json:"redirect_uris"`                  // OAuth2/OIDC 回调地址白名单（http(s) 或 scheme://，按 scheme+host+path 匹配）
 	SampleParams  map[string]string `json:"sample_params"`                  // 接入示例参数：接入方自带参数的样例值，仅用于生成接入文档
+	CASServices   []string          `json:"cas_services"`                   // CAS 协议 service 白名单（逐字节精确匹配）
 	EnableRefresh bool              `json:"enable_refresh"`                 // OAuth2 是否签发 refresh_token
 	RegenerateKey bool              `json:"regenerate_key"`
 	Status        *int              `json:"status"`
@@ -48,6 +49,11 @@ func appView(app *models.App) gin.H {
 	if sampleParams == nil {
 		sampleParams = map[string]string{}
 	}
+	var casServices []string
+	_ = json.Unmarshal([]byte(app.CASServices), &casServices)
+	if casServices == nil {
+		casServices = []string{}
+	}
 	platforms := services.AppPlatforms(app)
 	platform := app.Platform
 	if len(platforms) > 0 {
@@ -67,6 +73,7 @@ func appView(app *models.App) gin.H {
 		"schemes":        app.Schemes,
 		"redirect_uris":  redirectURIs,
 		"sample_params":  sampleParams,
+		"cas_services":   casServices,
 		"enable_refresh": app.EnableRefresh,
 		// OIDC Discovery URL（本平台单 issuer=HOST），供 oidc-client 等 SDK 自动发现
 		"oidc_discovery_url": services.OAuthIssuer() + "/.well-known/openid-configuration",
@@ -235,6 +242,15 @@ func sampleParamsToJSON(params map[string]string) string {
 	return string(b)
 }
 
+// stringListToJSON 字符串列表 → JSON 存储（nil 序列化为空数组）
+func stringListToJSON(list []string) string {
+	if list == nil {
+		list = []string{}
+	}
+	b, _ := json.Marshal(list)
+	return string(b)
+}
+
 // ListApps 应用列表（管理员附创建人信息）
 func ListApps(c *gin.Context) {
 	var apps []models.App
@@ -331,6 +347,7 @@ func CreateApp(c *gin.Context) {
 		Schemes:       req.Schemes,
 		RedirectURIs:  redirectURIsToJSON(req.RedirectURIs),
 		SampleParams:  sampleParamsToJSON(req.SampleParams),
+		CASServices:   stringListToJSON(req.CASServices),
 		EnableRefresh: req.EnableRefresh,
 		Status:        1,
 	}
@@ -393,6 +410,7 @@ func UpdateApp(c *gin.Context) {
 		"schemes":        req.Schemes,
 		"redirect_uris":  redirectURIsToJSON(req.RedirectURIs),
 		"sample_params":  sampleParamsToJSON(req.SampleParams),
+		"cas_services":   stringListToJSON(req.CASServices),
 		"enable_refresh": req.EnableRefresh,
 	}
 	if req.RegenerateKey {

@@ -74,6 +74,10 @@ func UpdateSettings(c *gin.Context) {
 			utils.FailInternal(c, "保存设置失败")
 			return
 		}
+		// LDAP 目录服务配置变更：热重启服务端（启停/端口/BaseDN 即时生效）
+		if strings.HasPrefix(item.Key, "ldap_server_") {
+			services.StartLDAPServer()
+		}
 	}
 	utils.SuccessMsg(c, "保存成功")
 }

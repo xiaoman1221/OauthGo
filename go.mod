@@ -10,6 +10,8 @@ require (
 	github.com/go-webauthn/webauthn v0.11.2
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/joho/godotenv v1.5.1
+	github.com/vjeantet/goldap v0.0.0-20261223152243-2d0b8bc97fbf
+	github.com/vjeantet/ldapserver v1.4.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/net v0.65.0
 	gorm.io/gorm v1.25.12

@@ -134,6 +134,10 @@ github.com/twitchyliquid64/golang-asm v0.15.1 h1:SU5vSMR7hnwNxj24w34ZyCi/FmDZTkS
 github.com/twitchyliquid64/golang-asm v0.15.1/go.mod h1:a1lVb/DtPvCB8fslRZhAngC2+aY1QWCk3Cedj/Gdt08=
 github.com/ugorji/go/codec v1.2.12 h1:9LC83zGrHhuUA9l16C9AHXAqEV/2wBQ4nkvumAE65EE=
 github.com/ugorji/go/codec v1.2.12/go.mod h1:UNopzCgEMSXjBc6AOMqYvWC1ktqTAfzJZUZgYf6w6lg=
+github.com/vjeantet/goldap v0.0.0-20261223152243-2d0b8bc97fbf h1:vurZDq6tt1hsaekq/U/5nl/oyBsraZuujrCxciweusU=
+github.com/vjeantet/goldap v0.0.0-20261223152243-2d0b8bc97fbf/go.mod h1:aj1IFnuSzoqIC0eLF+d92jyaS8j+zYMnxL6uj5cIlh0=
+github.com/vjeantet/ldapserver v1.4.0 h1:wEPgAyQFwVW0DbmPGYvycDue8xEj+YjSueGT18q8eVs=
+github.com/vjeantet/ldapserver v1.4.0/go.mod h1:cyXq/dY0jCPfyEp8vvBe8hD3ktF+Zx0dPpaHWbPE0+g=
 github.com/x448/float16 v0.8.4 h1:qLwI1I70+NjRFUR3zs1JPUCgaCXSh3SW62uAKT1mSBM=
 github.com/x448/float16 v0.8.4/go.mod h1:14CWIYCyZA/cWjXOioeEpHeN/83MdbZDRQHoFcYsOfg=
 golang.org/x/arch v0.0.0-20210923205945-b76863e36670/go.mod h1:5om86z9Hs0C8fWVUuoMHwpExlXzs5Tkyp9hOrfG7pp8=

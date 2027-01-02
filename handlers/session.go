@@ -177,6 +177,8 @@ func RevokeAllCredentials(c *gin.Context) {
 func Logout(c *gin.Context) {
 	if old, err := c.Cookie(services.SessionCookieName); err == nil && old != "" {
 		services.DeleteSession(old)
+		// CAS Single Sign-Out：向该会话发放过 ST 的 client 发送登出通知（异步）
+		services.CASSignOutSession(old)
 	}
 	clearSessionCookie(c)
 	if ids := accountIDs(c); len(ids) > 0 {
@@ -225,7 +227,8 @@ func RevokeSession(c *gin.Context) {
 		return
 	}
 	services.DeleteSession(id)
-	// 吊销的是当前会话时同步清 Cookie
+	// 吊销的是当前会话时同步清 Cookie；CAS client 同步收到 Single Sign-Out 通知
+	services.CASSignOutSession(id)
 	if cur, err := c.Cookie(services.SessionCookieName); err == nil && cur == id {
 		clearSessionCookie(c)
 	}

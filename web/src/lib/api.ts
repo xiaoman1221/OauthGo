@@ -63,6 +63,7 @@ export interface App {
   schemes: string
   redirect_uris: string[]
   sample_params: Record<string, string>
+  cas_services: string[]
   enable_refresh: boolean
   oidc_discovery_url: string
   status: number
@@ -342,6 +343,7 @@ export interface SamlSP {
   name: string
   entity_id: string
   acs_url: string
+  slo_url: string
   name_id_format: string
   enabled: boolean
   created_at: string
@@ -362,7 +364,7 @@ export const samlApi = {
     get<{
       list: SamlSP[]
       owners: Record<string, { id: number; name: string; username: string }>
-      endpoints: { metadata_url: string; sso_url: string; entity_id: string }
+      endpoints: { metadata_url: string; sso_url: string; slo_url: string; entity_id: string }
     }>('/saml/sps'),
   create: (data: Record<string, unknown>) => post<SamlSP>('/saml/sps', data),
   update: (id: number, data: Record<string, unknown>) => put<SamlSP>(`/saml/sps/${id}`, data),
@@ -370,6 +372,28 @@ export const samlApi = {
   testLogin: (id: number) => post<unknown>(`/saml/sps/${id}/test`, {}),
   cert: () => get<SamlCertInfo>('/saml/cert'),
   regenerateCert: () => post<SamlCertInfo>('/saml/cert/regenerate', {})
+}
+
+// ---------- CAS 服务端 / LDAP 目录服务（认证服务端页，管理员） ----------
+export interface CasClientInfo {
+  base_url: string
+  endpoints: Record<string, string>
+  note: string
+}
+
+export interface LdapServerStatus {
+  enabled: boolean
+  running: boolean
+  port: number
+  base_dn: string
+}
+
+export const casInfoApi = {
+  info: () => get<CasClientInfo>('/cas/info')
+}
+
+export const ldapServerApi = {
+  status: () => get<LdapServerStatus>('/ldap-server/status')
 }
 
 export { http }

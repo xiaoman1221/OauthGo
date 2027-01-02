@@ -104,9 +104,11 @@ func DeleteSession(id string) {
 	}
 }
 
-// DeleteUserSessions 吊销用户全部会话（改密 / 重置密码 / 删除用户时调用）
+// DeleteUserSessions 吊销用户全部会话（改密 / 重置密码 / 删除用户时调用）。
+// 同时向该用户发放过 CAS ST 的 client 发送 Single Sign-Out 通知（异步）。
 func DeleteUserSessions(userID uint) {
 	database.DB.Where("user_id = ?", userID).Delete(&models.UserSession{})
+	CASSignOutUser(userID)
 }
 
 // ListUserSessions 列出用户全部有效会话（按最近使用排序）
