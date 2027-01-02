@@ -654,12 +654,12 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
         </TabsContent>
       </Tabs>
 
-      {/* 创建/编辑弹窗：基础配置常显，回调白名单 / scheme / 示例参数等收进「高级参数」折叠区，收起态单屏无滚动 */}
+      {/* 创建/编辑弹窗：宽度分档（手机近全宽 / 平板 3xl / 桌面 4xl），基础配置常显，回调白名单 / scheme / 示例参数收进「高级参数」折叠区（内部大屏两栏） */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-h-[92dvh] w-[calc(100%-1.5rem)] max-w-3xl overflow-y-auto sm:max-w-3xl lg:max-w-4xl">
           <DialogHeader>
             <DialogTitle>{form.id ? '编辑应用' : '新建应用'}</DialogTitle>
-            <DialogDescription>基础信息与回调白名单。回调地址、示例参数等进阶配置在「高级参数」中。</DialogDescription>
+            <DialogDescription>基础信息与登录配置。回调白名单、Scheme 等进阶配置在「高级参数」中。</DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-4">
@@ -802,8 +802,8 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
                 <span>高级参数</span>
                 <span className="text-xs font-normal text-muted-foreground group-open:hidden">回调白名单 / Scheme / 示例参数</span>
               </summary>
-              <div className="space-y-3 border-t border-border px-3 pb-3 pt-3">
-                <div className="space-y-1.5">
+              <div className="grid gap-x-4 gap-y-3 border-t border-border px-3 pb-3 pt-3 lg:grid-cols-2">
+                <div className="space-y-1.5 lg:col-span-2">
                   <Label>回调白名单域名</Label>
                   <Textarea
                     value={form.domains}
@@ -834,20 +834,6 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
                 )}
 
                 <div className="space-y-1.5">
-                  <Label>OAuth2/OIDC 回调地址</Label>
-                  <Textarea
-                    value={form.redirect_uris}
-                    onChange={(e) => setForm({ ...form, redirect_uris: e.target.value })}
-                    rows={3}
-                    placeholder={form.platforms.some((p) => p !== 'web') ? 'https://example.com/oauth/callback\nmyapp://oauth/callback' : 'https://example.com/oauth/callback'}
-                  />
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    每行一个完整回调地址（按 scheme+host+path 匹配，忽略 query，故接入方在回跳地址上追加动态参数也能通过）。接入标准 OAuth2 / OIDC（authorization code flow）时必填；移动端 / PC 可填已登记 scheme 的
-                    <code className="mx-1">scheme://</code>地址（此时必须使用 PKCE）。
-                  </p>
-                </div>
-
-                <div className="space-y-1.5">
                   <Label>CAS service 白名单</Label>
                   <Textarea
                     value={form.cas_services}
@@ -858,6 +844,20 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
                   <p className="text-xs leading-relaxed text-muted-foreground">
                     每行一个完整 service 地址（逐字节精确匹配）。配置后该应用可作为 CAS 客户端接入：
                     <code className="mx-1">/cas/login?service=…</code>签发 ST（30 秒一次性），支持 CAS 1.0 / 2.0 / 3.0 校验与 Single Sign-Out；留空则该应用不参与 CAS 协议。
+                  </p>
+                </div>
+
+                <div className="space-y-1.5 lg:col-span-2">
+                  <Label>OAuth2/OIDC 回调地址</Label>
+                  <Textarea
+                    value={form.redirect_uris}
+                    onChange={(e) => setForm({ ...form, redirect_uris: e.target.value })}
+                    rows={3}
+                    placeholder={form.platforms.some((p) => p !== 'web') ? 'https://example.com/oauth/callback\nmyapp://oauth/callback' : 'https://example.com/oauth/callback'}
+                  />
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    每行一个完整回调地址（按 scheme+host+path 匹配，忽略 query，故接入方在回跳地址上追加动态参数也能通过）。接入标准 OAuth2 / OIDC（authorization code flow）时必填；移动端 / PC 可填已登记 scheme 的
+                    <code className="mx-1">scheme://</code>地址（此时必须使用 PKCE）。
                   </p>
                 </div>
 
@@ -895,7 +895,7 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
                   </p>
                 </div>
 
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between lg:col-span-2">
                   <Label>签发刷新令牌</Label>
                   <div className="flex items-center gap-2">
                     <span className="text-sm text-muted-foreground">
@@ -924,7 +924,7 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
 
       {/* 接入文档弹窗 */}
       <Dialog open={!!docsApp} onOpenChange={(open) => !open && setDocsApp(null)}>
-        <DialogContent className="max-w-3xl">
+        <DialogContent className="max-h-[92dvh] w-[calc(100%-1.5rem)] max-w-3xl overflow-y-auto sm:max-w-3xl lg:max-w-4xl">
           <DialogHeader>
             <DialogTitle>接入文档 · {docsApp?.name}</DialogTitle>
             <DialogDescription>以下示例中的 appid / appkey 请在应用中复制替换，签名规则见「签名规则」。</DialogDescription>

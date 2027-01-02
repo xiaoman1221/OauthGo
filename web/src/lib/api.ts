@@ -316,7 +316,20 @@ export const settingsApi = {
   list: () => get<{ groups: Record<string, SettingDef[]> }>('/settings'),
   update: (items: { key: string; value: string }[]) => put<unknown>('/settings', { items }),
   testSMTP: (to: string) => post<unknown>('/settings/test/smtp', { to }),
-  testSMS: (phone: string) => post<unknown>('/settings/test/sms', { phone })
+  testSMS: (phone: string) => post<unknown>('/settings/test/sms', { phone }),
+  /** SAML IdP 签名证书信息（含 PEM） */
+  samlCert: () => get<SAMLCertInfo>('/saml/cert'),
+  /** 轮换 SAML 签名证书（重新生成密钥对，SP 需同步新证书） */
+  samlCertRotate: () => post<SAMLCertInfo>('/saml/cert/regenerate', {})
+}
+
+export interface SAMLCertInfo {
+  subject: string
+  serial_number: string
+  not_before: string
+  not_after: string
+  issuer: string
+  certificate: string
 }
 
 // ---------- 用户管理 ----------
