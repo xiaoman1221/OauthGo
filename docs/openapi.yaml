@@ -920,8 +920,106 @@ paths:
                 SigAlg: { type: string }
                 Signature: { type: string }
       responses:
-        '302': { description: 登录成功，回 /saml/sso?SAMLRequest&RelayState&SigAlg&Signature }
+        '302': { description: "登录成功，回 /saml/sso?SAMLRequest&RelayState&SigAlg&Signature" }
         '200': { description: 登录页（携带 error 参数重渲染） }
+  /saml/slo:
+    get:
+      tags:
+        - SAML 2.0（IdP / SP 双端）
+      operationId: samlIdpSLO
+      summary: IdP SLO 端点（接收 SP 的 LogoutRequest：销毁平台会话并向同会话其他 SP 传播登出）
+      parameters:
+        - { name: SAMLRequest, in: query, schema: { type: string }, description: "deflate+base64 的 LogoutRequest（SP 需在注册时填写 SLO 地址）" }
+        - { name: RelayState, in: query, schema: { type: string } }
+        - { name: SigAlg, in: query, schema: { type: string } }
+        - { name: Signature, in: query, schema: { type: string } }
+      responses:
+        '200': { description: 完成登出；含向其他参与者传播的 auto-submit 表单 }
+        '400': { description: LogoutRequest 无效 / SP 未注册 }
+    post:
+      tags:
+        - SAML 2.0（IdP / SP 双端）
+      operationId: samlIdpSLOPost
+      summary: IdP SLO 端点（POST binding，参数置于表单体）
+      responses:
+        '200': { description: 完成登出 / 传播表单 }
+        '400': { description: LogoutRequest 无效 }
+
+  # ===================== CAS 服务端 =====================
+  /cas/login:
+    get:
+      tags:
+        - CAS 服务端
+      operationId: casLogin
+      summary: CAS 登录入口（service 白名单 = 应用管理「CAS service 白名单」）
+      parameters:
+        - { name: service, in: query, schema: { type: string }, description: "登录成功签发 ST 并 302 回该地址；不带则显示提示页" }
+      responses:
+        '200': { description: 登录页（未登录）或提示页 }
+        '302': { description: "已登录 → service?ticket=ST-…（ST 30 秒一次性）" }
+        '403': { description: service 不在白名单 }
+    post:
+      tags:
+        - CAS 服务端
+      operationId: casLoginPost
+      summary: CAS 登录页账密提交（本地账密 + LDAP 回退）
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [username, password, service]
+              properties:
+                username: { type: string }
+                password: { type: string, format: password }
+                service: { type: string }
+      responses:
+        '302': { description: "登录成功 → service?ticket=ST-…" }
+        '200': { description: 登录失败（留在登录页） }
+  /cas/logout:
+    get:
+      tags:
+        - CAS 服务端
+      operationId: casLogout
+      summary: CAS 登出（销毁会话 + 向该会话发放过 ST 的所有 client 发送 Single Sign-Out 通知）
+      parameters:
+        - { name: service, in: query, schema: { type: string }, description: "可选，登出后回跳地址" }
+      responses:
+        '302': { description: 回 service 或提示页 }
+  /cas/validate:
+    get:
+      tags:
+        - CAS 服务端
+      operationId: casValidate10
+      summary: CAS 1.0 票据校验（纯文本 yes/no）
+      parameters:
+        - { name: ticket, in: query, required: true, schema: { type: string } }
+        - { name: service, in: query, required: true, schema: { type: string } }
+      responses:
+        '200': { description: "yes\\n{username}\\n 或 no\\n" }
+  /cas/serviceValidate:
+    get:
+      tags:
+        - CAS 服务端
+      operationId: casServiceValidate20
+      summary: CAS 2.0 票据校验（XML，仅用户名）
+      parameters:
+        - { name: ticket, in: query, required: true, schema: { type: string } }
+        - { name: service, in: query, required: true, schema: { type: string } }
+      responses:
+        '200': { description: application/xml —— cas:serviceResponse（authenticationSuccess / authenticationFailure） }
+  /cas/p3/serviceValidate:
+    get:
+      tags:
+        - CAS 服务端
+      operationId: casServiceValidate30
+      summary: CAS 3.0 票据校验（XML + attributes：username / nickname / email / uid / role）
+      parameters:
+        - { name: ticket, in: query, required: true, schema: { type: string } }
+        - { name: service, in: query, required: true, schema: { type: string } }
+      responses:
+        '200': { description: application/xml —— cas:serviceResponse（含 cas:attributes） }
   /api/oauth/saml/metadata:
     get:
       tags:
@@ -955,6 +1053,7 @@ paths:
                         name: { type: string }
                         entity_id: { type: string }
                         acs_url: { type: string }
+                        slo_url: { type: string, description: "SP 的 Single Logout 地址；填写即参与单点登出" }
                         name_id_format: { type: string }
                         enabled: { type: boolean }
                   owners:
@@ -965,6 +1064,7 @@ paths:
                     properties:
                       metadata_url: { type: string }
                       sso_url: { type: string }
+                      slo_url: { type: string }
                       entity_id: { type: string }
     post:
       tags:
@@ -982,6 +1082,7 @@ paths:
                 name: { type: string }
                 entity_id: { type: string }
                 acs_url: { type: string, description: "必须 http(s):// 开头" }
+                slo_url: { type: string, description: "SLO 地址（可选，必须 http(s):// 开头；填写后 SP 发来的 LogoutRequest 会销毁平台会话并向其他 SP 传播）" }
                 name_id_format: { type: string, default: "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified" }
                 sp_cert: { type: string, description: "SP 签名证书 PEM（可选，配置后 IdP 强制验签其 AuthnRequest）" }
                 enabled: { type: boolean, default: true }
@@ -1007,6 +1108,7 @@ paths:
                 name: { type: string }
                 entity_id: { type: string }
                 acs_url: { type: string }
+                slo_url: { type: string }
                 name_id_format: { type: string }
                 sp_cert: { type: string }
                 enabled: { type: boolean }
@@ -1021,7 +1123,7 @@ paths:
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       responses:
-        '200': { description: data = {deleted: true} }
+        '200': { description: "data = {deleted: true}" }
   /api/saml/sps/{id}/test:
     post:
       tags:
@@ -1050,6 +1152,33 @@ paths:
       summary: 轮换 SAML 证书（断言即签即验，无长期令牌，轮换安全）
       responses:
         '200': { description: data = 新证书信息 }
+  /api/cas/info:
+    get:
+      tags:
+        - CAS 服务端
+      operationId: casClientInfo
+      summary: CAS 服务端端点信息（供下游接入配置；JWT + 管理员）
+      responses:
+        '200':
+          description: "data = { base_url, endpoints: {login, logout, validate, service_validate, p3_validate}, note }"
+  /api/ldap-server/status:
+    get:
+      tags:
+        - LDAP 服务端
+      operationId: ldapServerStatus
+      summary: LDAP 服务端运行状态（JWT + 管理员）
+      responses:
+        '200':
+          description: data = {enabled, running, port, base_dn}
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: { type: boolean }
+                  running: { type: boolean }
+                  port: { type: integer, example: 1389 }
+                  base_dn: { type: string, example: "dc=oauthgo,dc=local" }
 
 components:
   securitySchemes:

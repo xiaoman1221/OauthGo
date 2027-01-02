@@ -159,6 +159,8 @@
   <button class="tab" data-tab="rest">REST 风格接口</button>
   <button class="tab" data-tab="oauth2">OAuth2 / OIDC 接入</button>
   <button class="tab" data-tab="enterprise">企业身份源</button>
+  <button class="tab" data-tab="saml">SAML 统一认证</button>
+  <button class="tab" data-tab="auth-servers">CAS / LDAP 服务端</button>
   <button class="tab" data-tab="sdk">多端 SDK</button>
 </div>
 
@@ -476,12 +478,13 @@ sign = md5(原串)
     </div>
 
     <h2>一、作为 IdP：把本平台接入下游应用</h2>
-    <p>管理员在 <b>「SAML 服务提供方」</b>页注册下游 SP（名称、EntityID、ACS 地址），并把以下信息提供给 SP 侧：</p>
+    <p>管理员在 <b>应用管理 → SAML 服务提供方</b> 页注册下游 SP（名称、EntityID、ACS 地址），并把以下信息提供给 SP 侧：</p>
     <table>
       <thead><tr><th>端点</th><th>说明</th></tr></thead>
       <tbody>
         <tr><td><code>GET /saml/metadata</code></td><td>IdP metadata XML，SP 侧直接导入（即 IdP EntityID）</td></tr>
         <tr><td><code>GET/POST /saml/sso</code></td><td>SSO 端点，接收 Redirect / POST binding 的 AuthnRequest</td></tr>
+        <tr><td><code>GET/POST /saml/slo</code></td><td>SLO 端点，接收 SP 的 LogoutRequest（Redirect / POST binding）</td></tr>
       </tbody>
     </table>
     <p>
@@ -491,6 +494,14 @@ sign = md5(原串)
       SP 配置签名证书后 IdP 强制校验其签名。NameID 按各 SP 的注册配置签发（默认
       <code>unspecified</code>，即稳定用户名）。断言签发写入审计（<code>auth.saml.sso</code>）。
       支持 IdP-initiated 测试登录（管理端「测试」按钮）。
+    </p>
+    <h3>单点登出（SLO）</h3>
+    <p>
+      SP 注册时填写 <b>SLO 地址</b> 即参与单点登出：该 SP 发来 <code>LogoutRequest</code> 时，
+      平台销毁对应的本平台会话（含当前浏览器 Cookie 与审计记录 <code>auth.saml.slo</code>），
+      并把登出自动传播给同一用户在该会话下登录的其他 SP（HTTP-POST auto-submit），各 SP 返回的
+      <code>LogoutResponse</code> 由 IdP 验证后完成整个登出流程。未填写 SLO 地址的 SP 不参与传播；
+      用户在本平台主动退出登录时不向 SP 传播（与 Keycloak 行为一致）。
     </p>
     <p>管理端 API（JWT + 管理员）：<code>GET/POST/PUT/DELETE /api/saml/sps</code>、
       <code>POST /api/saml/sps/:id/test</code>、<code>GET /api/saml/cert</code>、
@@ -515,6 +526,57 @@ sign = md5(原串)
     </p>
   </div>
 
+  <!-- ===================== CAS / LDAP 服务端 ===================== -->
+  <div class="panel" id="auth-servers">
+    <h2>CAS 服务端（对外提供 CAS 协议）</h2>
+    <div class="alert">
+      本平台可作为 <b>CAS 服务端</b>为下游应用提供统一登录：下游按 CAS 协议跳转本平台登录，
+      用一次性 Service Ticket 换取用户信息。service 白名单在 <b>应用管理 → 编辑应用 →
+      高级参数 → CAS service 白名单</b> 中配置（每行一个完整 service 地址，逐字节精确匹配），
+      留空则该应用不参与 CAS 协议。
+    </div>
+    <table>
+      <thead><tr><th>端点</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>GET/POST /cas/login</code></td><td>登录入口：<code>?service={url}</code> 登录成功签发 ST 并 302 回 service（30 秒一次性）；不带 service 显示提示页</td></tr>
+        <tr><td><code>GET/POST /cas/logout</code></td><td>登出：销毁本平台会话，并向该会话发放过 ST 的所有 client 发送 Single Sign-Out 通知（SAML LogoutRequest 表单 POST，5 秒超时异步）</td></tr>
+        <tr><td><code>GET/POST /cas/validate</code></td><td>CAS 1.0 校验：返回 <code>yes\n{user}</code> / <code>no\n</code></td></tr>
+        <tr><td><code>GET/POST /cas/serviceValidate</code></td><td>CAS 2.0 校验：XML <code>&lt;cas:serviceResponse&gt;</code>，仅用户名</td></tr>
+        <tr><td><code>GET/POST /cas/p3/serviceValidate</code></td><td>CAS 3.0 校验：XML 含 <code>&lt;cas:attributes&gt;</code>（username / nickname / email / uid / role）</td></tr>
+      </tbody>
+    </table>
+    <p>
+      登录流程：下游引导浏览器访问 <code>/cas/login?service=…</code> → 用户在本平台登录 →
+      302 回 <code>service?ticket=ST-…</code> → 下游服务端调 <code>serviceValidate</code> 校验
+      （ticket 一次性、30 秒有效、与 service 逐字节绑定）。账号密码兜底始终可用，并支持
+      LDAP 账密直验回退；登录页渲染本平台统一风格。
+    </p>
+
+    <h2>LDAP 服务端（对外提供标准目录服务）</h2>
+    <div class="alert">
+      本平台可作为 <b>LDAP 服务端</b>，把平台账号体系以标准 LDAP 目录形式对外提供
+      （bind + search）：传统应用、NAS、VPN 网关、打印机等支持 LDAP 认证的设备/系统无需改造即可接入。
+      配置入口：<b>应用管理 → 认证服务端</b> 页（开关 / 端口 / BaseDN，保存后热重启）。
+    </div>
+    <table>
+      <thead><tr><th>项目</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>监听地址</td><td><code>0.0.0.0:{port}</code>，默认端口 <code>1389</code>（与主站 HTTP 端口独立）</td></tr>
+        <tr><td>BaseDN</td><td>默认 <code>dc=oauthgo,dc=local</code>，目录结构：<code>ou=users</code> 下按用户名建条目</td></tr>
+        <tr><td>Bind DN</td><td><code>uid/cn=&lt;用户名&gt;,ou=users,&lt;BaseDN&gt;</code>（用户名大小写不敏感），密码即平台账号密码</td></tr>
+        <tr><td>匿名 bind</td><td>按 RFC 4513 放行（返回成功但无查询权限），search 必须先认证</td></tr>
+        <tr><td>search</td><td>支持 rootDSE 与子树/单级搜索；用户条目属性：uid / cn / sn / mail / objectClass=inetOrgPerson，单次上限 200 条</td></tr>
+        <tr><td>封禁联动</td><td>用户被封禁或改密后，下次 bind 立即失效（无会话缓存）</td></tr>
+      </tbody>
+    </table>
+    <p>
+      说明：LDAP 协议本身没有「会话登出」概念，客户端以 bind 建立、以断开结束，因此不存在 SLO——
+      账号禁用 / 改密对后续 bind 即时生效；已建立的连接由客户端自行断开。当前对外仅提供明文
+      LDAP（无 StartTLS / LDAPS），生产环境请置于内网或在前置负载均衡上做 TLS 终结。
+      服务端状态查询 API：<code>GET /api/ldap-server/status</code>（JWT + 管理员）。
+    </p>
+  </div>
+
   <!-- ===================== 多端 SDK ===================== -->
   <div class="panel" id="sdk">
     <h2>多端接入 SDK（iOS / Android / HarmonyOS）</h2>
@@ -533,7 +595,7 @@ sign = md5(原串)
       <tbody>
         <tr>
           <td>Android</td>
-          <td>Gradle 依赖（或直接下载 <a href="https://m2.1v.fit/releases/com/manjiuqi/oauthgo/core-android/1.10.1/core-android-1.10.1.aar">core-android-1.8.0.aar</a>）</td>
+          <td>Gradle 依赖（或直接下载 <a href="https://m2.1v.fit/releases/com/manjiuqi/oauthgo/core-android/1.10.1/core-android-1.10.1.aar">core-android-1.10.1.aar</a>）</td>
           <td><code>com.manjiuqi.oauthgo:core-android:1.10.1</code></td>
         </tr>
         <tr>

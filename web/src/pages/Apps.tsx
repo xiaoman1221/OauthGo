@@ -584,62 +584,66 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
           </DialogHeader>
 
           <div className="grid gap-4">
-            <div className="space-y-1.5">
-              <Label>名称 *</Label>
-              <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="目标站点名称" />
-            </div>
-
-            <div className="space-y-2">
-              <Label>服务平台（可多选）</Label>
-              <div className="flex flex-wrap gap-x-5 gap-y-2 rounded-md border border-border px-3 py-2.5">
-                {PLATFORMS.map((p) => (
-                  <label key={p.value} className="flex cursor-pointer items-center gap-2 text-sm">
-                    <Checkbox
-                      checked={form.platforms.includes(p.value)}
-                      onCheckedChange={(checked) =>
-                        setForm({
-                          ...form,
-                          platforms: checked
-                            ? [...form.platforms, p.value]
-                            : form.platforms.filter((x) => x !== p.value)
-                        })
-                      }
-                    />
-                    {p.label}
-                  </label>
-                ))}
+            <div className="grid items-end gap-3 sm:grid-cols-[1fr_auto]">
+              <div className="space-y-1.5">
+                <Label>名称 *</Label>
+                <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="目标站点名称" />
               </div>
-              <p className="text-xs text-muted-foreground">
-                一个应用可同时服务多个平台（如 Web + Android 混合站点）。彩虹协议仅限 Web；移动端 / PC 需登记自定义 Scheme。
-              </p>
-            </div>
-
-            {form.mode === 'rainbow' && !form.platforms.includes('web') && (
-              <p className="text-xs text-destructive">彩虹聚合协议仅支持 Web 平台，移动端 / PC 请选择 rest 或 oauth2 模式。</p>
-            )}
-
-            <div className="space-y-2">
-              <Label>接入模式</Label>
-              <div className="flex flex-wrap gap-2">
-                {(['compat', 'rainbow', 'rest', 'oauth2'] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setForm({ ...form, mode: m })}
-                    className={`rounded-md border px-3 py-1.5 text-sm transition-colors duration-150 ${
-                      form.mode === m
-                        ? 'border-foreground bg-foreground text-background'
-                        : 'border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground'
-                    }`}
-                  >
-                    {MODE_LABELS[m].label}
-                  </button>
-                ))}
+              <div className="flex items-center gap-2 pb-0.5">
+                <Label>状态</Label>
+                <span className="text-sm text-muted-foreground">{form.status === 1 ? '启用' : '禁用'}</span>
+                <Switch checked={form.status === 1} onCheckedChange={(v) => setForm({ ...form, status: v ? 1 : 0 })} />
               </div>
-              <p className="text-xs text-muted-foreground">
-                兼容模式同时开放彩虹聚合登录协议、REST 风格接口与标准 OAuth2/OIDC 授权服务器协议。
-              </p>
             </div>
+
+            <div className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label>服务平台（可多选）</Label>
+                <div className="flex flex-wrap gap-x-4 gap-y-2 rounded-md border border-border px-3 py-2.5">
+                  {PLATFORMS.map((p) => (
+                    <label key={p.value} className="flex cursor-pointer items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={form.platforms.includes(p.value)}
+                        onCheckedChange={(checked) =>
+                          setForm({
+                            ...form,
+                            platforms: checked
+                              ? [...form.platforms, p.value]
+                              : form.platforms.filter((x) => x !== p.value)
+                          })
+                        }
+                      />
+                      {p.label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label>接入模式</Label>
+                <div className="flex flex-wrap gap-2">
+                  {(['compat', 'rainbow', 'rest', 'oauth2'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setForm({ ...form, mode: m })}
+                      className={`rounded-md border px-3 py-1.5 text-sm transition-colors duration-150 ${
+                        form.mode === m
+                          ? 'border-foreground bg-foreground text-background'
+                          : 'border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground'
+                      }`}
+                    >
+                      {MODE_LABELS[m].label}
+                    </button>
+                  ))}
+                </div>
+                {form.mode === 'rainbow' && !form.platforms.includes('web') && (
+                  <p className="text-xs text-destructive">彩虹协议仅支持 Web，移动端 / PC 请选 rest 或 oauth2。</p>
+                )}
+              </div>
+            </div>
+            <p className="-mt-2 text-xs text-muted-foreground">
+              一个应用可服务多个平台（彩虹协议仅限 Web）；兼容模式同时开放彩虹、REST 与 OAuth2/OIDC 协议。
+            </p>
 
             <div className="space-y-2">
               <Label>登录类型</Label>
@@ -676,7 +680,6 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
                   </label>
                 ))}
               </div>
-              <p className="text-xs text-muted-foreground">该目标站点向自己用户开放的第三方登录方式。</p>
             </div>
 
             {form.id ? (
@@ -713,14 +716,6 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
                 <AlertDescription>保存后系统将自动生成 AppID 与 AppKey，自动生成且不可自定义。</AlertDescription>
               </Alert>
             )}
-
-            <div className="flex items-center justify-between">
-              <Label>状态</Label>
-              <div className="flex items-center gap-2">
-                <span className="text-sm text-muted-foreground">{form.status === 1 ? '启用' : '禁用'}</span>
-                <Switch checked={form.status === 1} onCheckedChange={(v) => setForm({ ...form, status: v ? 1 : 0 })} />
-              </div>
-            </div>
 
             {/* 高级参数：进阶回调 / 文档示例配置，默认收起 */}
             <details className="group rounded-md border border-border" open={false}>

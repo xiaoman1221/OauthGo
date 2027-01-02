@@ -65,9 +65,13 @@ func Setup() *gin.Engine {
 
 		// SAML 2.0 IdP（对外提供 Web Browser SSO）：metadata / SSO / SLO 端点公开（SAML 协议语义），
 		// 未登录时 SSO 渲染登录页；/saml/login 为该页的账密提交（本地账密 + LDAP 回退）；
-		// /saml/slo 处理 SP 发来的 LogoutRequest（SLO）：销毁平台会话并传播到其他 SP
+		// /saml/slo 处理 SP 发来的 LogoutRequest（SLO）：销毁平台会话并传播到其他 SP。
+		// 裸 /saml 是前端旧入口（v1.10.1 起并入应用管理页 Tab），服务端 302 保持旧书签可达
 		samlPub := r.Group("/saml")
 		{
+			samlPub.GET("", func(c *gin.Context) {
+				c.Redirect(http.StatusFound, "/apps?tab=saml")
+			})
 			samlPub.GET("/metadata", handlers.SAMLIdPMetadata)
 			samlPub.GET("/sso", handlers.SAMLSSO)
 			samlPub.POST("/sso", handlers.SAMLSSO)
