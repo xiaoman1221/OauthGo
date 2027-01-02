@@ -25,6 +25,12 @@ type App struct {
 	CASServices   string    `gorm:"type:text" json:"-"`                 // JSON 数组（输出经 appView 解析为 cas_services）
 	EnableRefresh bool      `gorm:"default:false" json:"enable_refresh"` // OAuth2 是否签发 refresh_token
 	Status      int       `gorm:"default:1" json:"status"`             // 1 启用 / 0 禁用
+	// 应用审核（普通用户创建/关键修改时进入 pending，管理员审核通过后生效）：
+	// ReviewStatus 为空表示无需审核（存量应用与管理员创建），语义等同 approved
+	ReviewStatus string     `gorm:"size:16;default:''" json:"-"`         // '' | pending | approved | rejected
+	ReviewNote   string     `gorm:"type:text" json:"-"`                  // 驳回原因 / 审核备注
+	ReviewedBy   uint       `json:"-"`                                   // 审核人用户 ID
+	ReviewedAt   *time.Time `json:"-"`                                   // 审核时间
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }

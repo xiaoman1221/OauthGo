@@ -38,6 +38,9 @@ func TestAuditLog(t *testing.T) {
 	admin, adminToken := newTestAdmin(t)
 	user, userToken := testUser(t)
 
+	// 审计测试用普通用户创建应用，需临时放开创建开关（默认禁止普通用户自建）
+	setAppCreateSettings(t, "1", "0")
+
 	// 1) 常规写操作：创建应用
 	code, m := doAuthedJSON(t, http.MethodPost, "/api/apps",
 		`{"name":"审计测试应用","platform":"web","mode":"compat","types":[],"domains":"","status":1}`, userToken)

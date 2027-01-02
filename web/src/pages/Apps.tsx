@@ -144,6 +144,13 @@ export default function Apps() {
   const [docsApp, setDocsApp] = useState<App | null>(null)
   const [docsTab, setDocsTab] = useState('rainbow')
   const [sdkInfo, setSdkInfo] = useState<SdkInfo | null>(null)
+  // 应用审核：后台可禁止普通用户创建应用；普通用户创建/关键修改需管理员审核
+  const [canCreate, setCanCreate] = useState(true)
+  const [reviewRequired, setReviewRequired] = useState(false)
+  const [reviewTarget, setReviewTarget] = useState<App | null>(null)
+  const [reviewAction, setReviewAction] = useState<'approve' | 'reject'>('approve')
+  const [reviewNote, setReviewNote] = useState('')
+  const [reviewSaving, setReviewSaving] = useState(false)
 
   const loadProviders = useCallback(async () => {
     try {
@@ -172,6 +179,8 @@ export default function Apps() {
     try {
       const data = await appsApi.list()
       setApps(data.list)
+      setCanCreate(data.can_create !== false)
+      setReviewRequired(data.review_required === true)
     } catch (err) {
       toast.error((err as Error).message)
     }
@@ -251,16 +260,51 @@ export default function Apps() {
       if (form.id) {
         const res = await appsApi.update(form.id, buildPayload())
         setForm((f) => ({ ...f, app_key: res.app_key, regenerate_key: false }))
+        if ((res as { re_review?: boolean }).re_review) {
+          toast.warning('涉及安全配置的修改已重新提交审核，审核通过前应用暂不可用')
+        } else {
+          toast.success('保存成功')
+        }
       } else {
-        await appsApi.create(buildPayload())
+        const created = await appsApi.create(buildPayload())
+        if (created.review_status === 'pending') {
+          toast.warning('应用已创建，等待管理员审核通过后生效')
+        } else {
+          toast.success('创建成功')
+        }
       }
-      toast.success('保存成功')
       setDialogOpen(false)
       load()
     } catch (err) {
       toast.error((err as Error).message)
     } finally {
       setSaving(false)
+    }
+  }
+
+  // ---------- 应用审核（管理员） ----------
+  const openReview = (row: App) => {
+    setReviewTarget(row)
+    setReviewAction(row.review_status === 'pending' ? 'approve' : 'reject')
+    setReviewNote('')
+    setReviewSaving(false)
+  }
+
+  const submitReview = async () => {
+    if (!reviewTarget) return
+    if (reviewAction === 'reject' && !reviewNote.trim()) {
+      return toast.warning('驳回时请填写原因，便于申请者修改后重新提交')
+    }
+    setReviewSaving(true)
+    try {
+      await appsApi.review(reviewTarget.id, reviewAction, reviewNote.trim())
+      toast.success(reviewAction === 'approve' ? '已通过审核并启用应用' : '已驳回，申请者会收到驳回原因')
+      setReviewTarget(null)
+      load()
+    } catch (err) {
+      toast.error((err as Error).message)
+    } finally {
+      setReviewSaving(false)
     }
   }
 
@@ -411,11 +455,22 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
             title="应用管理"
             description="应用即接入本站点的目标站点。创建后生成 AppID 与 AppKey，供彩虹协议与 REST 接口调用。"
             actions={
-              <Button onClick={openCreate}>
+              <Button onClick={openCreate} disabled={!canCreate}
+                title={canCreate ? undefined : '管理员已关闭普通用户自主创建应用，请联系管理员开通'}>
                 <Plus className="h-4 w-4" /> 新建应用
               </Button>
             }
           />
+          {!canCreate && (
+            <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+              管理员已关闭普通用户自主创建应用。如需接入，请联系管理员由其创建并分配应用。
+            </p>
+          )}
+          {canCreate && reviewRequired && !isAdmin && (
+            <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+              普通用户创建的应用需管理员审核通过后才会生效；审核结果将以邮件通知（若站点已配置 SMTP）。
+            </p>
+          )}
 
           <div className="overflow-hidden rounded-md border border-border bg-card">
         <Table className="min-w-[900px]">
@@ -430,13 +485,14 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
               <TableHead>AppKey</TableHead>
               <TableHead>登录类型</TableHead>
               <TableHead className="w-16">状态</TableHead>
+              <TableHead className="w-24">审核</TableHead>
               <TableHead className="w-44 text-right">操作</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {apps.length === 0 && (
               <TableRow>
-                <TableCell colSpan={isAdmin ? 10 : 9} className="h-24 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={isAdmin ? 11 : 10} className="h-24 text-center text-sm text-muted-foreground">
                   暂无应用，点击右上角「新建应用」开始接入。
                 </TableCell>
               </TableRow>
@@ -492,8 +548,31 @@ POST ${baseUrl}/api/v1/device/poll        {"appid": "...", "appkey": "...", "dev
                 <TableCell>
                   <StatusBadge status={app.status === 1 ? 'success' : 'muted'}>{app.status === 1 ? '启用' : '禁用'}</StatusBadge>
                 </TableCell>
+                <TableCell>
+                  {app.review_status === 'pending' && (
+                    <StatusBadge status="warning">待审核</StatusBadge>
+                  )}
+                  {app.review_status === 'rejected' && (
+                    <span title={app.review_note ? `驳回原因：${app.review_note}` : undefined}>
+                      <StatusBadge status="danger">已驳回</StatusBadge>
+                    </span>
+                  )}
+                  {(app.review_status === 'approved' || !app.review_status) && (
+                    <span className="text-xs text-muted-foreground">已通过</span>
+                  )}
+                </TableCell>
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-1">
+                    {isAdmin && app.review_status === 'pending' && (
+                      <Button variant="ghost" size="sm" className="text-amber-600 hover:text-amber-700" onClick={() => openReview(app)}>
+                        审核
+                      </Button>
+                    )}
+                    {isAdmin && app.review_status === 'rejected' && (
+                      <Button variant="ghost" size="sm" onClick={() => openReview(app)}>
+                        复审
+                      </Button>
+                    )}
                     <Button variant="ghost" size="sm" onClick={() => openDocs(app)}>
                       接入文档
                     </Button>
@@ -1021,6 +1100,66 @@ sign = md5("appid=xxxx&code=yyyy&type=qq&key=abc123")`}
         destructive
         onConfirm={onDelete}
       />
+
+      {/* 管理员审核弹窗：通过 / 驳回（驳回必须填写原因） */}
+      <Dialog open={!!reviewTarget} onOpenChange={(open) => !open && setReviewTarget(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>应用审核</DialogTitle>
+            <DialogDescription>
+              {reviewTarget?.name}（AppID {reviewTarget?.appid}）
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="flex gap-2">
+              <Button
+                variant={reviewAction === 'approve' ? 'default' : 'outline'}
+                size="sm"
+                className="flex-1"
+                onClick={() => setReviewAction('approve')}
+              >
+                通过审核
+              </Button>
+              <Button
+                variant={reviewAction === 'reject' ? 'default' : 'outline'}
+                size="sm"
+                className="flex-1"
+                onClick={() => setReviewAction('reject')}
+              >
+                驳回
+              </Button>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium">
+                {reviewAction === 'approve' ? '备注（可选）' : '驳回原因（必填）'}
+              </label>
+              <Textarea
+                value={reviewNote}
+                onChange={(e) => setReviewNote(e.target.value)}
+                rows={3}
+                placeholder={
+                  reviewAction === 'approve'
+                    ? '可留空，仅作审核备注'
+                    : '例如：回调域名与备案信息不符，请修正后重新提交'
+                }
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {reviewAction === 'approve'
+                ? '通过后应用立即启用，申请者将收到审核结果通知。'
+                : '驳回后应用保持禁用，申请者修改后重新提交将再次进入待审核。'}
+            </p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setReviewTarget(null)}>
+              取消
+            </Button>
+            <Button onClick={submitReview} disabled={reviewSaving}>
+              {reviewSaving ? '提交中…' : reviewAction === 'approve' ? '确认通过' : '确认驳回'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

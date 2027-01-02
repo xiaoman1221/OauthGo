@@ -216,6 +216,8 @@ func Setup() *gin.Engine {
 				apps.GET("/:id", handlers.GetApp)
 				apps.PUT("/:id", handlers.UpdateApp)
 				apps.DELETE("/:id", handlers.DeleteApp)
+				// 应用审核（管理员）：普通用户创建/关键修改的应用需审核通过后才生效
+				apps.POST("/:id/review", middleware.AdminOnly(), handlers.ReviewApp)
 			}
 
 			// 登录管理

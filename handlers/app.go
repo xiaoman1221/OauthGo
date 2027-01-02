@@ -2,9 +2,11 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"OauthGo/database"
 	"OauthGo/models"
@@ -78,9 +80,21 @@ func appView(app *models.App) gin.H {
 		// OIDC Discovery URL（本平台单 issuer=HOST），供 oidc-client 等 SDK 自动发现
 		"oidc_discovery_url": services.OAuthIssuer() + "/.well-known/openid-configuration",
 		"status":             app.Status,
-		"created_at":         app.CreatedAt,
-		"updated_at":         app.UpdatedAt,
+		// 审核状态：空值（存量应用 / 管理员创建）对外呈现为 approved
+		"review_status": reviewStatusForView(app),
+		"review_note":   app.ReviewNote,
+		"reviewed_at":   app.ReviewedAt,
+		"created_at":    app.CreatedAt,
+		"updated_at":    app.UpdatedAt,
 	}
+}
+
+// reviewStatusForView 空审核状态对外呈现为 approved（存量应用与管理员创建免审）
+func reviewStatusForView(app *models.App) string {
+	if app.ReviewStatus == "" {
+		return services.AppReviewApproved
+	}
+	return app.ReviewStatus
 }
 
 // ownersView 批量查询应用创建人（id → #ID / 昵称），供管理员端展示
@@ -279,7 +293,13 @@ func ListApps(c *gin.Context) {
 		}
 		result = append(result, view)
 	}
-	utils.Success(c, gin.H{"list": result})
+	utils.Success(c, gin.H{
+		"list":   result,
+		"owners": owners,
+		// 前端据此渲染创建按钮与提示：普通用户可能被后台禁止创建应用
+		"can_create":     isAdmin(c) || services.UserAppCreateEnabled(),
+		"review_required": services.UserAppReviewRequired(),
+	})
 }
 
 // GetApp 应用详情
@@ -316,7 +336,13 @@ func CreateApp(c *gin.Context) {
 
 	// 权限与配额校验
 	uid := currentUserID(c)
-	if !isAdmin(c) {
+	admin := isAdmin(c)
+	if !admin {
+		// 后台可整体禁止普通用户自主创建应用
+		if !services.UserAppCreateEnabled() {
+			utils.Fail(c, 403, "管理员已关闭普通用户自主创建应用，请联系管理员开通")
+			return
+		}
 		max := services.GetIntSetting("user_max_apps", 5)
 		var cnt int64
 		database.DB.Model(&models.App{}).Where("owner_id = ?", uid).Count(&cnt)
@@ -354,10 +380,19 @@ func CreateApp(c *gin.Context) {
 	if req.Status != nil {
 		app.Status = *req.Status
 	}
+	// 普通用户创建的应用按后台开关进入待审核（Status=0，审核通过后才对外生效）
+	if !admin && services.UserAppReviewRequired() {
+		app.ReviewStatus = services.AppReviewPending
+		app.Status = 0
+	}
 
 	if err := database.DB.Create(&app).Error; err != nil {
 		utils.FailInternal(c, "创建应用失败")
 		return
+	}
+	// Status 零值 + gorm default:1 会在 INSERT 时被忽略落成 1，待审核必须显式落库
+	if app.ReviewStatus == services.AppReviewPending {
+		database.DB.Model(&app).Update("status", 0)
 	}
 	utils.Success(c, appView(&app))
 }
@@ -420,11 +455,114 @@ func UpdateApp(c *gin.Context) {
 		updates["status"] = *req.Status
 	}
 
+	// 普通用户修改安全相关配置（回调域名 / redirect / 平台 / 登录类型 / 模式 / CAS 白名单 /
+	// scheme / refresh / 重置 AppKey）时重新进入待审核；仅改名称等展示字段不触发。
+	// 驳回后的应用任何重新提交都回到待审核（修改后重新申请的自然流程）；
+	// pending 状态下继续编辑保持 pending。管理员修改不受审核流程约束。
+	reReview := false
+	if !isAdmin(c) {
+		oldSensitive := map[string]interface{}{
+			"platforms": app.Platforms, "mode": app.Mode, "types": app.Types,
+			"domains": app.Domains, "schemes": app.Schemes, "redirect_uris": app.RedirectURIs,
+			"cas_services": app.CASServices, "enable_refresh": app.EnableRefresh, "app_key": app.AppKey,
+		}
+		switch app.ReviewStatus {
+		case services.AppReviewRejected:
+			reReview = true
+		case services.AppReviewApproved:
+			reReview = services.AppNeedsReview(oldSensitive, updates)
+		}
+	}
+	if reReview {
+		updates["review_status"] = services.AppReviewPending
+		updates["review_note"] = ""
+		updates["reviewed_by"] = 0
+		updates["reviewed_at"] = nil
+		// 重新审核期间应用不可用（此前驳回后重新提交同样回到待审核）
+		updates["status"] = 0
+	}
+
 	if err := database.DB.Model(&app).Updates(updates).Error; err != nil {
 		utils.FailInternal(c, "更新应用失败")
 		return
 	}
 	database.DB.First(&app, id)
+	view := appView(&app)
+	if reReview {
+		view["re_review"] = true
+	}
+	utils.Success(c, view)
+}
+
+// ReviewAppRequest 管理员审核请求
+type ReviewAppRequest struct {
+	Action string `json:"action" binding:"required"` // approve / reject
+	Note   string `json:"note"`                      // 驳回原因 / 审核备注
+}
+
+// ReviewApp 管理员审核应用（通过后启用并发通知，驳回需给出原因）
+func ReviewApp(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		utils.FailBadRequest(c, "参数错误")
+		return
+	}
+	var req ReviewAppRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		utils.FailBadRequest(c, "参数错误")
+		return
+	}
+	req.Action = strings.TrimSpace(req.Action)
+	if req.Action != "approve" && req.Action != "reject" {
+		utils.FailBadRequest(c, "action 必须为 approve 或 reject")
+		return
+	}
+
+	var app models.App
+	if err := database.DB.First(&app, id).Error; err != nil {
+		utils.FailNotFound(c, "应用不存在")
+		return
+	}
+	if app.ReviewStatus == "" || app.ReviewStatus == services.AppReviewApproved {
+		if req.Action != "approve" || app.ReviewStatus == "" {
+			utils.FailBadRequest(c, "该应用不在待审核状态")
+			return
+		}
+	}
+
+	now := time.Now()
+	updates := map[string]interface{}{
+		"reviewed_by": currentUserID(c),
+		"reviewed_at": now,
+	}
+	if req.Action == "approve" {
+		updates["review_status"] = services.AppReviewApproved
+		updates["review_note"] = strings.TrimSpace(req.Note)
+		updates["status"] = 1
+	} else {
+		if strings.TrimSpace(req.Note) == "" {
+			utils.FailBadRequest(c, "驳回时必须填写原因，便于申请者修改后重新提交")
+			return
+		}
+		updates["review_status"] = services.AppReviewRejected
+		updates["review_note"] = strings.TrimSpace(req.Note)
+		updates["status"] = 0
+	}
+	if err := database.DB.Model(&app).Updates(updates).Error; err != nil {
+		utils.FailInternal(c, "审核操作失败")
+		return
+	}
+	database.DB.First(&app, id)
+
+	approved := req.Action == "approve"
+	services.NotifyAppReviewResult(&app, approved, app.ReviewNote)
+	services.RecordAudit(services.AuditEntry{
+		UserID: currentUserID(c), Username: currentUsername(c),
+		Action: "app.review", Result: services.AuditResultSuccess,
+		Resource: "app", ResourceID: strconv.FormatUint(uint64(app.ID), 10), Method: c.Request.Method, Path: "/api/apps/:id/review",
+		IP: c.ClientIP(), UserAgent: c.Request.UserAgent(), Status: 200,
+		Message: fmt.Sprintf("应用审核 %s：%s (AppID=%s)", map[bool]string{true: "通过", false: "驳回"}[approved], app.Name, app.AppID),
+	})
 	utils.Success(c, appView(&app))
 }
 

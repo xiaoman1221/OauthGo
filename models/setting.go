@@ -34,6 +34,8 @@ func DefaultSettingDefs() []SettingDef {
 		{Key: "default_role", Value: "user", Description: "默认注册角色", Group: "site"},
 		// 普通用户相关设置
 		{Key: "user_max_apps", Value: "5", Description: "普通用户最多可创建的应用数量", Group: "site"},
+		{Key: "user_app_create_enabled", Value: "0", Description: "允许普通用户自主创建应用（关闭后仅管理员可创建）", Group: "site"},
+		{Key: "user_app_review_required", Value: "1", Description: "普通用户创建的应用需管理员审核，关键安全配置修改后重新审核", Group: "site"},
 		// 登录页背景设置（前端展示并可配置）
 		{Key: "login_bg_mode", Value: "color", Description: "登录页背景类型 (color|image|bing)", Group: "site"},
 		{Key: "login_bg_color", Value: "#1f4037", Description: "登录页背景纯色（hex）", Group: "site"},

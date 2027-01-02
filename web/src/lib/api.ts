@@ -67,6 +67,10 @@ export interface App {
   enable_refresh: boolean
   oidc_discovery_url: string
   status: number
+  /** 审核状态：approved（含免审的存量与管理员创建）| pending 待审核 | rejected 已驳回 */
+  review_status: 'approved' | 'pending' | 'rejected' | string
+  review_note: string
+  reviewed_at: string | null
   created_at: string
   updated_at: string
 }
@@ -250,11 +254,23 @@ export const authApi = {
 }
 
 // ---------- 应用 ----------
+export interface AppsListData {
+  list: App[]
+  owners: Record<string, { id: number; name: string; username: string }>
+  /** 普通用户可能被后台禁止创建应用（管理员恒为 true） */
+  can_create: boolean
+  /** 普通用户创建的应用是否需要管理员审核 */
+  review_required: boolean
+}
+
 export const appsApi = {
-  list: () => get<{ list: App[] }>('/apps'),
+  list: () => get<AppsListData>('/apps'),
   create: (data: Record<string, unknown>) => post<App>('/apps', data),
   update: (id: number, data: Record<string, unknown>) => put<App>(`/apps/${id}`, data),
-  remove: (id: number) => del<unknown>(`/apps/${id}`)
+  remove: (id: number) => del<unknown>(`/apps/${id}`),
+  /** 管理员审核：action=approve 通过并启用 / reject 驳回（note 为必填原因） */
+  review: (id: number, action: 'approve' | 'reject', note?: string) =>
+    post<App>(`/apps/${id}/review`, { action, note: note || '' })
 }
 
 // ---------- SDK 发行信息（公开端点，应用管理处「SDK 下载」卡片数据源） ----------

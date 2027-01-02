@@ -25,3 +25,13 @@ func isAdmin(c *gin.Context) bool {
 	role, _ := v.(string)
 	return role == "admin"
 }
+
+// currentUsername 返回 JWT 中间件写入的用户名（未登录返回空）
+func currentUsername(c *gin.Context) string {
+	if v, ok := c.Get("username"); ok {
+		if s, ok := v.(string); ok {
+			return s
+		}
+	}
+	return ""
+}
